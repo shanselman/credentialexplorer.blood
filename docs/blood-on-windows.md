@@ -24,6 +24,15 @@ The short version:
   | Size | 321,536 bytes | 340,480 bytes |
   | Starts in the sandbox | no | yes, exits with 0 |
   | UI checks, two runs | couldn't run | 19 of 20, the same as our normal build |
+- **The fix also passes Blood's own Windows test suite** (`tools/verify/windows-abi`, v0.0.26), on x64 and on real ARM64 hardware. That includes threads, crash handling, and a Blood DLL called from a C program that uses the ordinary DLL runtime. The programs were cross-built on x64, and we relinked them rather than rebuilding the compiler. The ARM64 PC already had `VCRUNTIME140.dll`, so there we confirmed only that the import is gone.
+- **The fix has a trade-off for C++ libraries.** It reverses which prebuilt ones link when the package also has C++ sources of its own:
+
+  | Prebuilt C++ library | Current flags | Proposed flags |
+  |---|---|---|
+  | Built with `/MD` (DLL runtime) | links | fails: `mismatch detected for 'RuntimeLibrary'` |
+  | Built with `/MT` (static runtime, as in #2077) | fails, same error | links |
+
+  C libraries of either kind link and run both ways, as do C++ libraries when the package has no C++ sources. An `/MD` C++ library still needs `MSVCP140.dll`, which Windows doesn't include either. So a per-package choice, as #2077 asks for, would still be useful after the default changes.
 - **No build setting avoids it.** `-fms-runtime-lib=static` in `c_flags` is refused:
 
   ```text
@@ -138,7 +147,7 @@ Three more:
 
 ### Suggested order
 
-1. **Add our result to #1470.** Nobody there has reported testing the fix with a desktop window app or on clean desktop Windows. The project doesn't take outside pull requests, so test results are the way to help.
+1. **Add our results to #1470.** The ARM64 run, the DLL test and the C++ library trade-off are all things its commenters listed as untested. The project doesn't take outside pull requests, so test results are the way to help.
 2. **Offer a short guide on COM from Blood,** using `@c_symbol`, `@c_fn` and `std.hot`. It also answers part of #347.
 3. **Report the misleading `@indirect` message,** using the example above.
 4. **Then consider a library.** Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.

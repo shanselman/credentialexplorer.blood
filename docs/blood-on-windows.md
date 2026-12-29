@@ -1,0 +1,138 @@
+# What this port taught us about Blood on Windows
+
+Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Nothing here has been reported to the Blood project. Existing issues were searched on 2026-12-29; "no match" means those searches found nothing, not that nobody has seen it.
+
+The short version:
+
+- **Blood can already do COM, WinRT and WinUI with no C files.** Searching Blood's issues for WinUI, WinRT and COM vtables found nothing, and the technique isn't in its guides.
+- **The most useful fix for Windows users is already filed:** programs don't start on a clean PC. We can add the test that issue lacks.
+- **A reusable WinUI library is realistic but not ready.** The generator needs typed wrappers first.
+
+## 1. Problems
+
+### Programs don't start on a clean Windows PC — confirmed
+
+- **What happens:** any Blood exe needs `VCRUNTIME140.dll`, which Windows doesn't include. In a fresh Windows Sandbox the process ends at once with `0xC0000135` (DLL not found) and prints nothing.
+- **Reproduce:** build any program, then run it in Windows Sandbox.
+- **Workaround:** ship Microsoft's redistributable copy beside the exe, as `scripts/publish.ps1` does.
+- **Known:** [#1470, "Windows: programs need VCRUNTIME140.dll, which Windows does not come with"](https://github.com/anomalyco/blood/issues/1470), reported on 0.0.19. It says starting such a program without the file was "not tried". We did that on 0.0.26, and it fails. [#2077](https://github.com/anomalyco/blood/issues/2077) asks for a way to link the C runtime statically.
+- **No build setting avoids it.** `-fms-runtime-lib=static` in `c_flags` is refused:
+
+  ```text
+  '-fms-runtime-lib=static' is not allowed in 'c_flags': a path stays inside its package, and a flag is a language, macro, warning, optimisation or system-dir flag
+  ```
+
+### A misleading error when a layer needs an `@indirect` service — confirmed, no match
+
+A helper function can provide a layer that needs `std.Unsafe` or an ordinary `extern service`. If the layer needs a service with `@indirect` calls, it's refused, and the message blames something else.
+
+```blood
+namespace probe
+service S { fn v() -> u64 }
+extern service V { @indirect fn c(fp: u64) -> u64 }
+layer Real(): S needs { std.Unsafe, V } { fn v() -> u64 { V.c(1) } }
+fn h() -> u64 needs { std.Unsafe, V } { provide { Real } { S.v() } }
+pub fn main() needs { std.sys.Stdio } { std.sys.Stdio.eprintln("ok") }
+```
+
+The package needs `ffi: Ffi { symbols: ["@indirect"] }`.
+
+```text
+[check] rejected service_wiring: cannot provide layer `probe.Real` in a non-entry function without holding its service: declare `needs { probe.S }` on this function (naming the service, not the layer `probe.Real`), or wire `provide { probe.Real }` at `main` / `test` (probe.h)
+```
+
+Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. **Workaround:** provide the layer in `main`, a test, or a `@c_fn`.
+
+### No atomics on memory Blood doesn't own — confirmed, no match
+
+COM objects need thread-safe reference counts in memory that C code also sees. Blood has these operations but keeps them private:
+
+```blood
+@c_fn("ce_at") pub fn at(a: u64) -> u64 { std.rt.atomic_fetch_add_at<u64>(a, 1, std.sync.Ordering.AcqRel) }
+```
+
+```text
+[load] rejected unbound_name: std.rt.atomic_fetch_add_at
+```
+
+**Workaround:** a Windows SRW lock around each count (`count` in `src/com/objects.blood`). It works but is slower. It also can't safely free an object that two threads are releasing, so the one shared handler is never freed. A `MutPtr` atomic behind `std.Unsafe` would fix both.
+
+### No way to embed a file — confirmed, known
+
+The XAML has to be pasted into a Blood string, so editors don't treat it as XAML. Known as [#1547, "No way to put a file of the package into the program at build time"](https://github.com/anomalyco/blood/issues/1547).
+
+### No application manifest — confirmed, no match
+
+The package format has no manifest setting, and the linker flag is refused:
+
+```text
+'-Wl,/MANIFEST:EMBED' is not allowed in 'ld_flags': a path stays inside its package, and a flag is a language, macro, warning, optimisation or system-dir flag
+```
+
+Windows programs use a manifest for sharp text on high-resolution screens and for administrator prompts. **Workaround:** call `SetProcessDpiAwarenessContext` at startup. There's no equivalent for administrator prompts.
+
+### Not Blood's fault, but Blood can't help
+
+- **Calling the wrong COM interface crashes.** `ItemsControl.get_Items` returns `IObservableVector`; calling an `IVector` method on it compiled, then crashed with `0xC0000005`. Typed wrappers would prevent this.
+- **Guessed enum numbers compile.** See the title bar bug in the README.
+
+## 2. Things that work but aren't documented
+
+All were confirmed on 0.0.26. `blood guide ffi` doesn't mention items 1 and 3. It describes item 2 for exported functions, but not for callback objects. The rest is about Windows, so it isn't in Blood's docs.
+
+1. **`@c_symbol` gives the address of a Blood function.** This is the key to implementing COM objects. Write the function with `@c_fn("name")`, then declare a way to get its address:
+
+   ```blood
+   extern service Thunks {
+       @c_symbol("ce_invoke") fn invoke() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+   }
+   ```
+
+   Store `Thunks.invoke().raw()` in a table and native code can call it. [#347, "Support zero-C runtime-loaded C-plugin / GDExtension bindings"](https://github.com/anomalyco/blood/issues/347) asks whether filling a table this way is supported. We fill three kinds of table with it in an ordinary exe. That issue asks about a DLL, which we haven't tried.
+
+2. **`std.hot` holds state between callbacks.** Blood has no mutable globals, and #347 lists that as a blocker. When each callback object can carry a number, put the app's state in a `std.hot` box and store its handle in the object. Godot's callbacks take no such number, so this doesn't solve that case.
+
+3. **An empty box blocks re-entry.** Taking the state out while handling an event means events caused by our own changes find nothing and are ignored.
+
+4. **WinUI needs no bootstrap DLL on Windows 11.** `TryCreatePackageDependency` and `AddPackageDependency` in `kernelbase.dll` start the Windows App Runtime for an unpackaged exe.
+
+5. **WinUI-only controls need an `Application` subclass.** `XamlReader.Load` can find them only if the app object answers `IXamlMetadataProvider`. Ours passes those calls to `XamlControlsXamlMetaDataProvider`.
+
+6. **Some classes can't be created directly.** Activating `MicaBackdrop` returns `E_NOTIMPL`; it must be made through its factory's `CreateInstance`.
+
+7. **XAML can bind to a `PropertySet` by key,** as in `{Binding [Target]}`. That avoids writing a data object for list rows.
+
+## 3. What could be reused
+
+| Part | Ready to share? | What a second app would need |
+|---|---|---|
+| `runtime.blood`: starts the Windows App Runtime | Nearly | A choice of runtime version, and a fallback for Windows 10 |
+| `com.blood`: GUIDs, strings, activation, calls | Partly | Move out the `Cred*`, date and time functions; add more call shapes (32-bit floats, larger structs) |
+| `objects.blood`: event handlers | Partly | It calls `credexp.ui.on_event` by name. Blood can't store a capturing closure, so a library needs another way to reach the app |
+| `objects.blood`: `Application` subclass | Partly | The same, for `credexp.ui.on_launched` |
+| `tools/winmd.cs`: metadata reader | As a starting point | See below |
+
+### The generator
+
+The gaps listed in the request are all correct:
+
+- NuGet and Windows SDK paths are fixed.
+- Output always goes into the `credexp` namespaces.
+- It writes only interface IDs and method numbers, with no typed wrappers.
+- `Point` is the only struct it can use when working out a generic interface's ID.
+- It treats every enum as `i4`. `[Flags]` enums are `u4`, so an ID computed from one would be wrong. This app uses none.
+
+Three more:
+
+- It doesn't write enum values, although `dump` can now print them. That would have prevented the title bar bug.
+- It lists only a small set of basic types, so generics over types such as `Int64` or `Guid` fail.
+- Nothing checks its output except one known ID (`IVector<Object>`) and the app working.
+
+### Suggested order
+
+1. **Add our clean-PC result to #1470.** Small, and it affects every Blood user on Windows.
+2. **Offer a short guide on COM from Blood,** using `@c_symbol`, `@c_fn` and `std.hot`. It also answers part of #347.
+3. **Report the misleading `@indirect` message,** using the example above.
+4. **Then consider a library.** Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.
+
+Scott decides whether any of this gets published.

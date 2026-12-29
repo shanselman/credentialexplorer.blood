@@ -126,7 +126,18 @@ if (args[0] == "dump")
     {
         var bare = n.Split('<')[0];
         if (!types.TryGetValue(bare, out var e)) { Console.WriteLine($"?? {n}"); continue; }
-        if (e.T.Attributes.HasFlag(TypeAttributes.Interface) || Methods(n).Any(m => m.Name == "Invoke"))
+        if (!e.T.BaseType.IsNil && new Names().Entity(e.R, e.T.BaseType) == "System.Enum")
+        {
+            Console.WriteLine("enum " + n);
+            foreach (var h in e.T.GetFields())
+            {
+                var f = e.R.GetFieldDefinition(h);
+                if (f.GetDefaultValue().IsNil) continue;
+                var v = e.R.GetConstant(f.GetDefaultValue()).Value;
+                Console.WriteLine($"  {e.R.GetString(f.Name)} = {e.R.GetBlobReader(v).ReadInt32()}");
+            }
+        }
+        else if (e.T.Attributes.HasFlag(TypeAttributes.Interface) || Methods(n).Any(m => m.Name == "Invoke"))
         {
             Console.WriteLine($"{n} {Piid(n)}");
             foreach (var m in Methods(n)) Console.WriteLine($"  {m.Slot,3} {m.Name}{m.Sig}");

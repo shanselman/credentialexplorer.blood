@@ -149,7 +149,7 @@ priv fn prepare_window(a: App) needs { std.Unsafe, credexp.com.Com } fails { cre
     let mica = credexp.com.query(mica_object, credexp.abi.IID_SystemBackdrop)?
     defer credexp.com.release(mica)
     credexp.com.call1(a.window, credexp.abi.Window2_put_SystemBackdrop, mica)?
-    set_title_bar_theme(a, 3)?
+    set_title_bar_theme(a, 0)?
 
     let hwnd = credexp.com.get(a.window, credexp.com.WindowNative_get_WindowHandle)?
     // The exe's own icon is resource 1. 0x80 is WM_SETICON: small icon, then big.
@@ -173,13 +173,14 @@ priv fn prepare_window(a: App) needs { std.Unsafe, credexp.com.Com } fails { cre
     credexp.com.call1(host, credexp.abi.AppWindow_Resize, width | (height << 32))?
 }
 
-/// 1 light, 2 dark, 3 follows the app mode.
-priv fn set_title_bar_theme(a: App, theme: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+/// Matches the title bar to an ElementTheme: 0 default, 1 light, 2 dark. TitleBarTheme numbers the
+/// same choices one higher.
+priv fn set_title_bar_theme(a: App, element_theme: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
     let host = credexp.com.get(a.window, credexp.abi.Window2_get_AppWindow)?
     defer credexp.com.release(host)
     let bar = credexp.com.get(host, credexp.abi.AppWindow_get_TitleBar)?
     defer credexp.com.release(bar)
-    credexp.com.call1(bar, credexp.abi.TitleBar3_put_PreferredTheme, theme)?
+    credexp.com.call1(bar, credexp.abi.TitleBar3_put_PreferredTheme, element_theme + 1)?
 }
 
 priv fn connect(app: u64, root: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
@@ -274,7 +275,7 @@ priv fn App.handle(mut a: App, app: u64, event: u64, args: u64) needs { std.Unsa
     } else if event == EVENT_THEME {
         let i = read(root, "ThemePicker", credexp.abi.Selector_get_SelectedIndex)?
         credexp.com.call1(root, credexp.abi.FrameworkElement_put_RequestedTheme, i)?
-        return set_title_bar_theme(a, if i == 0 { 3 } else { i })?
+        return set_title_bar_theme(a, i)?
     } else if event == EVENT_DENSITY {
         return a.set_density()?
     }

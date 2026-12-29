@@ -10,7 +10,7 @@ Every entry in these screenshots is synthetic.
 
 ## Is Blood better for this app?
 
-**Not overall.** The Blood version is a much smaller download, builds faster and starts a little sooner. It also took about 60% more code, much of it hand-written COM where a mistake crashes the app instead of failing to compile. C# is still the better choice for a WinUI app you intend to maintain.
+**Not overall.** The Blood version builds faster and starts a little sooner. Its own download is tiny, but only people who already have the Windows App Runtime save anything: without it, the C# app is the smaller download. Blood also took about 60% more code, much of it hand-written COM where a mistake crashes the app instead of failing to compile. C# is still the better choice for a WinUI app you intend to maintain.
 
 What the experiment does show is that Blood can write a real WinUI 3 app today with no C files. This window uses the same Microsoft controls as the original, not lookalikes.
 
@@ -18,9 +18,11 @@ What the experiment does show is that Blood can write a real WinUI 3 app today w
 
 | | Blood | C#, needs .NET installed | C#, as shipped |
 |---|---:|---:|---:|
-| Download (zip or MSIX) | **0.27 MB** | 32 MB | 92 MB |
-| Also needs Windows App Runtime (48 MB) | yes | yes | no, included |
-| Also needs .NET 10 | no | yes | no, included |
+| The app itself (zip or MSIX) | **0.29 MB** | 34 MB | 96 MB |
+| Windows App Runtime | separate | separate | included |
+| .NET 10 | not needed | separate | included |
+| Total download if the runtime is already installed | **0.29 MB** | 34 MB, plus .NET if missing | 96 MB |
+| Total download if it isn't | 126 MB | 159 MB, plus .NET if missing | **96 MB** |
 | Start to usable window, median | **793 ms** | 926 ms | 960 ms |
 | Fastest and slowest of 15 | 685–1,207 ms | 853–1,333 ms | 920–1,093 ms |
 | Memory only this app uses | **39 MB** | 45 MB | 45 MB |
@@ -47,6 +49,7 @@ The binding generator is another 265 lines (202 of C#, 63 of input). It runs onl
 
 ### How to read these numbers
 
+- **Download size depends on the PC.** Microsoft's x64 installer for the Windows App Runtime is 125 MB. Apps share the runtime, so some people already have it. The C# app avoids the question by including its own copy.
 - **WinUI is most of the cost.** Both apps load the same WinUI, which is why startup and memory are close. A fully trimmed, self-contained C# build narrows the startup gap further, to 898 ms.
 - **The C# download could shrink.** Two machine learning files the app never uses, `onnxruntime.dll` and `DirectML.dll`, make up 40 MB of its unpacked size. They come with the full Windows App SDK package.
 - **NativeAOT would be the closest C# rival.** The C# app compiles that way to a 6.2 MB exe, but it crashes at startup. One small fix wasn't enough, so there are no speed figures for it.
@@ -57,6 +60,7 @@ The binding generator is another 265 lines (202 of C#, 63 of input). It runs onl
 - Builds: the same PC outside the sandbox, with packages already downloaded. Each clean Blood build started with an empty compiler cache.
 - Versions: Blood 0.0.26, .NET 10, Windows App SDK 2.5.1 for C#, Windows App Runtime 2.7.2 for both.
 - "C#, needs .NET installed" is an unpackaged ReadyToRun build. "As shipped" uses the original release script's settings; its size is the real MSIX, and its speed comes from an unpackaged build with the same settings.
+- Sizes: 1 MB is 1,000,000 bytes for downloads and files. Memory uses 1,048,576. The installer is [version 2.7 for x64](https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe), checked on 2026-12-29.
 - `scripts/measure.ps1` reproduces the startup and memory figures.
 
 ## Same behavior?

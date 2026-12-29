@@ -1,10 +1,10 @@
 # What this port taught us about Blood on Windows
 
-Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Nothing here has been reported to the Blood project. Existing issues were searched on 2026-12-29; "no match" means those searches found nothing, not that nobody has seen it.
+Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Nothing here has been reported to the Blood project. Blood's issues and their comments were searched on 2026-12-29. Every problem below turned out to be known already.
 
 The short version:
 
-- **Blood can already do COM, WinRT and WinUI with no C files.** Searching Blood's issues for WinUI, WinRT and COM vtables found nothing, and the technique isn't in its guides.
+- **Blood can already do COM, WinRT and WinUI with no C files.** The technique isn't in its guides, and no issue or comment mentions WinUI or WinRT. COM does come up: in Blood's own C files, and in #5384 below.
 - **The most useful fix for Windows users is already filed:** programs don't start on a clean PC. A proposed fix exists, and it works for this app.
 - **A reusable WinUI library is realistic but not ready.** The generator needs typed wrappers first.
 
@@ -39,7 +39,7 @@ The short version:
   '-fms-runtime-lib=static' is not allowed in 'c_flags': a path stays inside its package, and a flag is a language, macro, warning, optimisation or system-dir flag
   ```
 
-### A misleading error when a layer needs an `@indirect` service — confirmed, no match
+### A misleading error when a layer needs an `@indirect` service — confirmed, known
 
 A helper function can provide a layer that needs `std.Unsafe` or an ordinary `extern service`. If the layer needs a service with `@indirect` calls, it's refused, and the message blames something else.
 
@@ -58,9 +58,9 @@ The package needs `ffi: Ffi { symbols: ["@indirect"] }`.
 [check] rejected service_wiring: cannot provide layer `probe.Real` in a non-entry function without holding its service: declare `needs { probe.S }` on this function (naming the service, not the layer `probe.Real`), or wire `provide { probe.Real }` at `main` / `test` (probe.h)
 ```
 
-Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. **Workaround:** provide the layer in `main`, a test, or a `@c_fn`.
+Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) already explains the cause (Blood counts `@indirect` calls as `std.Unsafe`) and asks for the message to name the call. Our example differs in one way: `h` already holds `std.Unsafe`, and is still refused. **Workaround:** provide the layer in `main`, a test, or a `@c_fn`.
 
-### No atomics on memory Blood doesn't own — confirmed, no match
+### No atomics on memory Blood doesn't own — confirmed, known
 
 COM objects need thread-safe reference counts in memory that C code also sees. Blood has these operations but keeps them private:
 
@@ -72,13 +72,13 @@ COM objects need thread-safe reference counts in memory that C code also sees. B
 [load] rejected unbound_name: std.rt.atomic_fetch_add_at
 ```
 
-**Workaround:** a Windows SRW lock around each count (`count` in `src/com/objects.blood`). It works but is slower. It also can't safely free an object that two threads are releasing, so the one shared handler is never freed. A `MutPtr` atomic behind `std.Unsafe` would fix both.
+**Workaround:** a Windows SRW lock around each count (`count` in `src/com/objects.blood`). It works but is slower. It also can't safely free an object that two threads are releasing, so the one shared handler is never freed. A `MutPtr` atomic behind `std.Unsafe` would fix both, which is what [#4157, "Atomic loads and stores through `std.ffi.Ptr`, for memory mapped with `mmap`"](https://github.com/anomalyco/blood/issues/4157) asks for. COM reference counts are another reason to have it.
 
 ### No way to embed a file — confirmed, known
 
 The XAML has to be pasted into a Blood string, so editors don't treat it as XAML. Known as [#1547, "No way to put a file of the package into the program at build time"](https://github.com/anomalyco/blood/issues/1547).
 
-### No application manifest — confirmed, no match
+### No application manifest — confirmed, known
 
 The package format has no manifest setting, and the linker flag is refused:
 
@@ -86,7 +86,7 @@ The package format has no manifest setting, and the linker flag is refused:
 '-Wl,/MANIFEST:EMBED' is not allowed in 'ld_flags': a path stays inside its package, and a flag is a language, macro, warning, optimisation or system-dir flag
 ```
 
-Windows programs use a manifest for sharp text on high-resolution screens and for administrator prompts. **Workaround:** call `SetProcessDpiAwarenessContext` at startup. There's no equivalent for administrator prompts.
+Windows programs use a manifest for sharp text on high-resolution screens and for administrator prompts. **Workaround:** call `SetProcessDpiAwarenessContext` at startup. There's no equivalent for administrator prompts. A [comment on #1162](https://github.com/anomalyco/blood/issues/1162#issuecomment-8080729920) reports the same refusal and suggests letting packages pass a `.res` file.
 
 ### Not Blood's fault, but Blood can't help
 
@@ -149,7 +149,7 @@ Three more:
 
 1. **Add our results to #1470.** The ARM64 run, the DLL test and the C++ library trade-off are all things its commenters listed as untested. The project doesn't take outside pull requests, so test results are the way to help.
 2. **Offer a short guide on COM from Blood,** using `@c_symbol`, `@c_fn` and `std.hot`. It also answers part of #347.
-3. **Report the misleading `@indirect` message,** using the example above.
-4. **Then consider a library.** Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.
+3. **Don't file new issues for the rest.** Each is already open. The most we could add is our `@indirect` example on #2383.
+4. **Then consider a library, after talking to the author of [#5384](https://github.com/anomalyco/blood/issues/5384).** They're generating Blood bindings for all of Win32 and COM from Microsoft's `win32metadata`. WinRT and WinUI use separate metadata, so the two could fit together. Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.
 
 Scott decides whether any of this gets published.

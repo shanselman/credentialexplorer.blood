@@ -1,0 +1,40 @@
+/// Runs store jobs on the Windows thread pool so a slow store never blocks the window.
+///
+/// A [[Ticket]] is a shared hot box: the UI thread puts the job in, the worker swaps it for the
+/// outcome, then queues `done` on the UI thread's DispatcherQueue.
+namespace credexp.native
+
+pub struct Ticket {
+    job: Option<credexp.core.Job>
+    outcome: Option<credexp.core.Outcome> = .None
+    /// The synthetic store's box in demo mode. Only its absence lets a job reach Windows.
+    demo: Option<u64>
+    dispatcher: u64
+    done: u64
+}
+
+/// Starts `ticket` on a worker thread. Answers whether Windows accepted it.
+pub fn start(ticket: u64) -> bool needs { credexp.com.Com } {
+    credexp.com.Sys.submit_work(credexp.com.Sys.worker().raw(), ticket, 0) != 0
+}
+
+@c_fn("ce_worker")
+pub fn worker(instance: u64, ticket: u64) {
+    let .Some(t) = std.hot.try_box_take<Ticket>(ticket) else { return }
+    let .Some(job) = std.mem.replace(mut t.job, .None) else { std.hot.box_put(ticket, move t); return }
+    let dispatcher = t.dispatcher
+    let done = t.done
+    provide { std.Unsafe } { provide { credexp.com.Com } {
+        t.outcome = .Some(match t.demo {
+            .Some(data) => provide { credexp.core.InMemory(data, now()) } { credexp.core.run(job) },
+            .None => {
+                let entered = credexp.com.Sys.ro_initialize(1) >= 0
+                let r = provide { CredApiLive, VaultApiLive, Native } { credexp.core.run(job) }
+                if entered { credexp.com.Sys.ro_uninitialize() }
+                r
+            },
+        })
+        std.hot.box_put(ticket, move t)
+        let _ = try credexp.com.get1(dispatcher, credexp.abi.DispatcherQueue_TryEnqueue, done)
+    } }
+}

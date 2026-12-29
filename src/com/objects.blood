@@ -1,23 +1,29 @@
 /// COM objects implemented in Blood: event handlers and the composed XAML `Application`.
 ///
 /// Each object is one `CoTaskMemAlloc` block holding its fields and its own vtable. The vtable
-/// entries are `@c_fn` functions. XAML calls these objects on the UI thread only, so reference
-/// counts are plain integers.
+/// entries are `@c_fn` functions. A worker thread can hold a handler too, and std keeps raw-address
+/// atomics to itself, so an SRW lock in the block guards each reference count. The one handler that
+/// crosses threads is owned by the app until exit, so its block is never freed under a lock.
 namespace credexp.com
 
 priv const CELL_REFS: u64 = 16
+/// The lock word, last in both layouts.
+priv const HANDLER_LOCK: u64 = 88
+priv const APP_LOCK: u64 = 176
 priv const HANDLER_APP: u64 = 24
 priv const HANDLER_EVENT: u64 = 32
 priv const HANDLER_IID: u64 = 40
 priv const HANDLER_VTBL: u64 = 56
-priv const HANDLER_SIZE: u64 = 88
+priv const HANDLER_SIZE: u64 = 96
 
 priv fn read_guid(p: u64) -> Guid needs { std.Unsafe } { Guid { lo: load(p), hi: load(p + 8) } }
 
-priv fn count(cell: u64, up: bool) -> u32 needs { std.Unsafe } {
+priv fn count(cell: u64, lock: u64, up: bool) -> u32 needs { std.Unsafe, Com } {
+    Sys.lock(cell + lock)
     let n = load(cell + CELL_REFS)
     n = if up { n + 1 } else { n - 1 }
     store(cell + CELL_REFS, n)
+    Sys.unlock(cell + lock)
     n.to_u32()
 }
 
@@ -31,6 +37,7 @@ pub fn handler(app: u64, event: u64, iid: Guid) -> u64 needs { std.Unsafe, Com }
     store(cell, cell + HANDLER_VTBL)
     store(cell + 8, 0)
     store(cell + CELL_REFS, 1)
+    store(cell + HANDLER_LOCK, 0)
     store(cell + HANDLER_APP, app)
     store(cell + HANDLER_EVENT, event)
     store(cell + HANDLER_IID, iid.lo)
@@ -44,26 +51,26 @@ pub fn handler(app: u64, event: u64, iid: Guid) -> u64 needs { std.Unsafe, Com }
 
 @c_fn("ce_handler_query")
 pub fn handler_query(this: u64, iid: u64, r: u64) -> i32 {
-    provide { std.Unsafe } {
+    provide { std.Unsafe } { provide { Com } {
         let want = read_guid(iid)
-        if want == IID_IUNKNOWN || want == read_guid(this + HANDLER_IID) {
-            let _ = count(this, true)
+        if want == IID_IUNKNOWN || want == IID_IAGILE_OBJECT || want == read_guid(this + HANDLER_IID) {
+            let _ = count(this, HANDLER_LOCK, true)
             store(r, this)
             S_OK
         } else {
             store(r, 0)
             E_NOINTERFACE
         }
-    }
+    } }
 }
 
 @c_fn("ce_handler_add_ref")
-pub fn handler_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this, true) } }
+pub fn handler_add_ref(this: u64) -> u32 { provide { std.Unsafe } { provide { Com } { count(this, HANDLER_LOCK, true) } } }
 
 @c_fn("ce_handler_release")
 pub fn handler_release(this: u64) -> u32 {
     provide { std.Unsafe } { provide { Com } {
-        let n = count(this, false)
+        let n = count(this, HANDLER_LOCK, false)
         if n == 0 { Sys.free(this) }
         n
     } }
@@ -87,7 +94,7 @@ priv const APP_PROVIDER: u64 = 32
 priv const APP_HANDLE: u64 = 40
 priv const APP_VTBL: u64 = 48
 priv const APP_META_VTBL: u64 = 104
-priv const APP_SIZE: u64 = 176
+priv const APP_SIZE: u64 = 184
 
 /// Derives from `Microsoft.UI.Xaml.Application` by COM aggregation: XAML asks this outer object
 /// for `OnLaunched` and for control type metadata, and everything else goes to the inner one.
@@ -97,6 +104,7 @@ pub fn create_application(app: u64) needs { std.Unsafe, Com } fails { Failed } {
     store(cell, cell + APP_VTBL)
     store(cell + APP_META, cell + APP_META_VTBL)
     store(cell + CELL_REFS, 1)
+    store(cell + APP_LOCK, 0)
     store(cell + APP_INNER, 0)
     store(cell + APP_HANDLE, app)
     let main = cell + APP_VTBL
@@ -129,12 +137,12 @@ pub fn create_application(app: u64) needs { std.Unsafe, Com } fails { Failed } {
 priv fn app_find(cell: u64, iid: u64, r: u64) -> i32 needs { std.Unsafe, Com } {
     let want = read_guid(iid)
     if want == IID_IUNKNOWN || want == IID_IINSPECTABLE || want == credexp.abi.IID_ApplicationOverrides {
-        let _ = count(cell, true)
+        let _ = count(cell, APP_LOCK, true)
         store(r, cell)
         return S_OK
     }
     if want == credexp.abi.IID_XamlMetadataProvider {
-        let _ = count(cell, true)
+        let _ = count(cell, APP_LOCK, true)
         store(r, cell + APP_META)
         return S_OK
     }
@@ -150,10 +158,10 @@ pub fn app_query(this: u64, iid: u64, r: u64) -> i32 {
     provide { std.Unsafe } { provide { Com } { app_find(this, iid, r) } }
 }
 @c_fn("ce_app_add_ref")
-pub fn app_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this, true) } }
+pub fn app_add_ref(this: u64) -> u32 { provide { std.Unsafe } { provide { Com } { count(this, APP_LOCK, true) } } }
 // The application lives until the process exits, so its last release frees nothing.
 @c_fn("ce_app_release")
-pub fn app_release(this: u64) -> u32 { provide { std.Unsafe } { count(this, false) } }
+pub fn app_release(this: u64) -> u32 { provide { std.Unsafe } { provide { Com } { count(this, APP_LOCK, false) } } }
 @c_fn("ce_app_get_iids")
 pub fn app_get_iids(this: u64, len: u64, list: u64) -> i32 {
     provide { std.Unsafe } {
@@ -181,9 +189,9 @@ pub fn meta_query(this: u64, iid: u64, r: u64) -> i32 {
     provide { std.Unsafe } { provide { Com } { app_find(this - APP_META, iid, r) } }
 }
 @c_fn("ce_meta_add_ref")
-pub fn meta_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this - APP_META, true) } }
+pub fn meta_add_ref(this: u64) -> u32 { provide { std.Unsafe } { provide { Com } { count(this - APP_META, APP_LOCK, true) } } }
 @c_fn("ce_meta_release")
-pub fn meta_release(this: u64) -> u32 { provide { std.Unsafe } { count(this - APP_META, false) } }
+pub fn meta_release(this: u64) -> u32 { provide { std.Unsafe } { provide { Com } { count(this - APP_META, APP_LOCK, false) } } }
 
 /// Forwards one metadata call to the WinUI controls' own provider, which owns every type here.
 priv fn forward(this: u64, slot: u64, a: u64, b: u64) -> i32 needs { std.Unsafe, Com } {
@@ -202,4 +210,3 @@ pub fn meta_type_by_name(this: u64, name: u64, r: u64) -> i32 {
 pub fn meta_xmlns(this: u64, len: u64, list: u64) -> i32 {
     provide { std.Unsafe } { provide { Com } { forward(this, 8, len, list) } }
 }
-

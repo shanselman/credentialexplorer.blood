@@ -14,8 +14,6 @@ pub const ApplicationFactory_CreateInstance: credexp.com.Method = credexp.com.Me
 pub const IID_Application: credexp.com.Guid = credexp.com.Guid { lo: 0x55AF114606A8F4E7, hi: 0x21B04356D5EB0D82 }
 /// `get_Resources() -> Microsoft.UI.Xaml.ResourceDictionary`
 pub const Application_get_Resources: credexp.com.Method = credexp.com.Method { iid: IID_Application, slot: 6 }
-/// `Exit() -> Void`
-pub const Application_Exit: credexp.com.Method = credexp.com.Method { iid: IID_Application, slot: 17 }
 
 pub const IID_ApplicationOverrides: credexp.com.Guid = credexp.com.Guid { lo: 0x503BC665A33E81EF, hi: 0x060A72F17ED22788 }
 
@@ -35,6 +33,8 @@ pub const IID_DictionaryVector: credexp.com.Guid = credexp.com.Guid { lo: 0x5B23
 /// `Append(!0) -> Void`
 pub const DictionaryVector_Append: credexp.com.Method = credexp.com.Method { iid: IID_DictionaryVector, slot: 13 }
 
+pub const IID_Style: credexp.com.Guid = credexp.com.Guid { lo: 0x5B0E572F65E1D164, hi: 0x49AC1F44029C0FA8 }
+
 pub const IID_WindowFactory: credexp.com.Guid = credexp.com.Guid { lo: 0x5222AFEFF0441536, hi: 0x75EC2D9B4A328F91 }
 /// `CreateInstance(Object, Object&) -> Microsoft.UI.Xaml.Window`
 pub const WindowFactory_CreateInstance: credexp.com.Method = credexp.com.Method { iid: IID_WindowFactory, slot: 6 }
@@ -42,27 +42,241 @@ pub const WindowFactory_CreateInstance: credexp.com.Method = credexp.com.Method 
 pub const IID_Window: credexp.com.Guid = credexp.com.Guid { lo: 0x56B55D5261F0EC79, hi: 0xB088F24AFA40FB86 }
 /// `put_Content(Microsoft.UI.Xaml.UIElement) -> Void`
 pub const Window_put_Content: credexp.com.Method = credexp.com.Method { iid: IID_Window, slot: 9 }
+/// `get_DispatcherQueue() -> Microsoft.UI.Dispatching.DispatcherQueue`
+pub const Window_get_DispatcherQueue: credexp.com.Method = credexp.com.Method { iid: IID_Window, slot: 13 }
 /// `put_Title(String) -> Void`
 pub const Window_put_Title: credexp.com.Method = credexp.com.Method { iid: IID_Window, slot: 15 }
 /// `Activate() -> Void`
 pub const Window_Activate: credexp.com.Method = credexp.com.Method { iid: IID_Window, slot: 26 }
-/// `Close() -> Void`
-pub const Window_Close: credexp.com.Method = credexp.com.Method { iid: IID_Window, slot: 27 }
+
+pub const IID_Window2: credexp.com.Guid = credexp.com.Guid { lo: 0x522A1C3242FEBAA5, hi: 0x5D666F8C615791A5 }
+/// `put_SystemBackdrop(Microsoft.UI.Xaml.Media.SystemBackdrop) -> Void`
+pub const Window2_put_SystemBackdrop: credexp.com.Method = credexp.com.Method { iid: IID_Window2, slot: 7 }
+/// `get_AppWindow() -> Microsoft.UI.Windowing.AppWindow`
+pub const Window2_get_AppWindow: credexp.com.Method = credexp.com.Method { iid: IID_Window2, slot: 8 }
+
+pub const IID_MicaFactory: credexp.com.Guid = credexp.com.Guid { lo: 0x59D474BD774379CE, hi: 0x38D884419CD99D84 }
+/// `CreateInstance(Object, Object&) -> Microsoft.UI.Xaml.Media.MicaBackdrop`
+pub const MicaFactory_CreateInstance: credexp.com.Method = credexp.com.Method { iid: IID_MicaFactory, slot: 6 }
+
+pub const IID_SystemBackdrop: credexp.com.Guid = credexp.com.Guid { lo: 0x585237AC5AEED5C4, hi: 0x5F20C3EB761B3FB7 }
+
+pub const IID_AppWindow: credexp.com.Guid = credexp.com.Guid { lo: 0x5C5E643BCFA788B3, hi: 0xCD2AA8481D324EAD }
+/// `get_Id() -> Microsoft.UI.WindowId`
+pub const AppWindow_get_Id: credexp.com.Method = credexp.com.Method { iid: IID_AppWindow, slot: 6 }
+/// `get_TitleBar() -> Microsoft.UI.Windowing.AppWindowTitleBar`
+pub const AppWindow_get_TitleBar: credexp.com.Method = credexp.com.Method { iid: IID_AppWindow, slot: 16 }
+/// `Resize(Windows.Graphics.SizeInt32) -> Void`
+pub const AppWindow_Resize: credexp.com.Method = credexp.com.Method { iid: IID_AppWindow, slot: 22 }
+
+pub const IID_TitleBar3: credexp.com.Guid = credexp.com.Guid { lo: 0x5597041007146E74, hi: 0x07AED276F21AA7AB }
+/// `put_PreferredTheme(Microsoft.UI.Windowing.TitleBarTheme) -> Void`
+pub const TitleBar3_put_PreferredTheme: credexp.com.Method = credexp.com.Method { iid: IID_TitleBar3, slot: 7 }
+
+pub const IID_DisplayAreaStatics: credexp.com.Guid = credexp.com.Guid { lo: 0x5D49211E02AB4926, hi: 0x09EDDA93F12A4B8E }
+/// `GetFromWindowId(Microsoft.UI.WindowId, Microsoft.UI.Windowing.DisplayAreaFallback) -> Microsoft.UI.Windowing.DisplayArea`
+pub const DisplayAreaStatics_GetFromWindowId: credexp.com.Method = credexp.com.Method { iid: IID_DisplayAreaStatics, slot: 9 }
+
+pub const IID_DisplayArea: credexp.com.Guid = credexp.com.Guid { lo: 0x5579B6215C7E0537, hi: 0x676174A84AA8AEBC }
+/// `get_WorkArea() -> Windows.Graphics.RectInt32`
+pub const DisplayArea_get_WorkArea: credexp.com.Method = credexp.com.Method { iid: IID_DisplayArea, slot: 9 }
+
+pub const IID_DispatcherQueue: credexp.com.Guid = credexp.com.Guid { lo: 0x5BF6BE1CF6EBF8FA, hi: 0xE88A7328DA7367A4 }
+/// `TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueueHandler) -> Boolean`
+pub const DispatcherQueue_TryEnqueue: credexp.com.Method = credexp.com.Method { iid: IID_DispatcherQueue, slot: 7 }
+
+pub const IID_DispatcherQueueHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5F144E292E0872A9, hi: 0xF8D5F9D596FB88B6 }
+
+pub const IID_DependencyObject: credexp.com.Guid = credexp.com.Guid { lo: 0x50F7160EE7BEAEE7, hi: 0xFA79F96334D68987 }
+
+pub const IID_UIElement: credexp.com.Guid = credexp.com.Guid { lo: 0x5CF6320CC3C01020, hi: 0x8B4DFABB96D3249D }
+/// `put_Visibility(Microsoft.UI.Xaml.Visibility) -> Void`
+pub const UIElement_put_Visibility: credexp.com.Method = credexp.com.Method { iid: IID_UIElement, slot: 24 }
+/// `get_XamlRoot() -> Microsoft.UI.Xaml.XamlRoot`
+pub const UIElement_get_XamlRoot: credexp.com.Method = credexp.com.Method { iid: IID_UIElement, slot: 109 }
+/// `put_XamlRoot(Microsoft.UI.Xaml.XamlRoot) -> Void`
+pub const UIElement_put_XamlRoot: credexp.com.Method = credexp.com.Method { iid: IID_UIElement, slot: 110 }
+/// `add_ContextRequested(Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs>) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const UIElement_add_ContextRequested: credexp.com.Method = credexp.com.Method { iid: IID_UIElement, slot: 174 }
 
 pub const IID_FrameworkElement: credexp.com.Guid = credexp.com.Guid { lo: 0x5495DC6AFE08F13D, hi: 0xB06318D2D8C244AD }
+/// `get_Resources() -> Microsoft.UI.Xaml.ResourceDictionary`
+pub const FrameworkElement_get_Resources: credexp.com.Method = credexp.com.Method { iid: IID_FrameworkElement, slot: 7 }
+/// `get_DataContext() -> Object`
+pub const FrameworkElement_get_DataContext: credexp.com.Method = credexp.com.Method { iid: IID_FrameworkElement, slot: 36 }
+/// `get_RequestedTheme() -> Microsoft.UI.Xaml.ElementTheme`
+pub const FrameworkElement_get_RequestedTheme: credexp.com.Method = credexp.com.Method { iid: IID_FrameworkElement, slot: 57 }
+/// `put_RequestedTheme(Microsoft.UI.Xaml.ElementTheme) -> Void`
+pub const FrameworkElement_put_RequestedTheme: credexp.com.Method = credexp.com.Method { iid: IID_FrameworkElement, slot: 58 }
 /// `FindName(String) -> Object`
 pub const FrameworkElement_FindName: credexp.com.Method = credexp.com.Method { iid: IID_FrameworkElement, slot: 77 }
+
+pub const IID_Control: credexp.com.Guid = credexp.com.Guid { lo: 0x5C69D45A857D6E8A, hi: 0x38FB545C6ABF9CA9 }
+/// `put_IsEnabled(Boolean) -> Void`
+pub const Control_put_IsEnabled: credexp.com.Method = credexp.com.Method { iid: IID_Control, slot: 29 }
+
+pub const IID_ContentControl: credexp.com.Guid = credexp.com.Guid { lo: 0x52AE11B207E81761, hi: 0x0A90B5D2534D8B8F }
+/// `get_Content() -> Object`
+pub const ContentControl_get_Content: credexp.com.Method = credexp.com.Method { iid: IID_ContentControl, slot: 6 }
+/// `put_Content(Object) -> Void`
+pub const ContentControl_put_Content: credexp.com.Method = credexp.com.Method { iid: IID_ContentControl, slot: 7 }
 
 pub const IID_ButtonBase: credexp.com.Guid = credexp.com.Guid { lo: 0x5327247365714269, hi: 0x03F4E7BCA60E52A6 }
 /// `add_Click(Microsoft.UI.Xaml.RoutedEventHandler) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
 pub const ButtonBase_add_Click: credexp.com.Method = credexp.com.Method { iid: IID_ButtonBase, slot: 14 }
 
-pub const IID_RoutedEventHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5BDF69CADAE23D85, hi: 0xCC15A2A361615B80 }
+pub const IID_MenuFlyoutItem: credexp.com.Guid = credexp.com.Guid { lo: 0x5EE844F94252DF5A, hi: 0x9540AA9ADE53CCB1 }
+/// `add_Click(Microsoft.UI.Xaml.RoutedEventHandler) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const MenuFlyoutItem_add_Click: credexp.com.Method = credexp.com.Method { iid: IID_MenuFlyoutItem, slot: 17 }
+
+pub const IID_FlyoutBase: credexp.com.Guid = credexp.com.Guid { lo: 0x5C31744DBB6603BF, hi: 0x774D639443747DA8 }
+/// `ShowAt(Microsoft.UI.Xaml.FrameworkElement) -> Void`
+pub const FlyoutBase_ShowAt: credexp.com.Method = credexp.com.Method { iid: IID_FlyoutBase, slot: 38 }
+/// `Hide() -> Void`
+pub const FlyoutBase_Hide: credexp.com.Method = credexp.com.Method { iid: IID_FlyoutBase, slot: 40 }
 
 pub const IID_TextBlock: credexp.com.Guid = credexp.com.Guid { lo: 0x5C7E392C1AC8D84F, hi: 0xB0ABF03B3EA5F583 }
 /// `put_Text(String) -> Void`
 pub const TextBlock_put_Text: credexp.com.Method = credexp.com.Method { iid: IID_TextBlock, slot: 27 }
-/// `get_Text() -> String`
-pub const TextBlock_get_Text: credexp.com.Method = credexp.com.Method { iid: IID_TextBlock, slot: 26 }
 
-pub const IID_UIElement: credexp.com.Guid = credexp.com.Guid { lo: 0x5CF6320CC3C01020, hi: 0x8B4DFABB96D3249D }
+pub const IID_TextBox: credexp.com.Guid = credexp.com.Guid { lo: 0x5D76AB89873AF7C2, hi: 0xF59D6625633DBE8D }
+/// `get_Text() -> String`
+pub const TextBox_get_Text: credexp.com.Method = credexp.com.Method { iid: IID_TextBox, slot: 6 }
+/// `put_Text(String) -> Void`
+pub const TextBox_put_Text: credexp.com.Method = credexp.com.Method { iid: IID_TextBox, slot: 7 }
+/// `add_TextChanged(Microsoft.UI.Xaml.Controls.TextChangedEventHandler) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const TextBox_add_TextChanged: credexp.com.Method = credexp.com.Method { iid: IID_TextBox, slot: 58 }
+
+pub const IID_InfoBar: credexp.com.Guid = credexp.com.Guid { lo: 0x5D22DD79C1C3A438, hi: 0xA91381DF3C5A429E }
+/// `put_IsOpen(Boolean) -> Void`
+pub const InfoBar_put_IsOpen: credexp.com.Method = credexp.com.Method { iid: IID_InfoBar, slot: 7 }
+
+pub const IID_ProgressRing: credexp.com.Guid = credexp.com.Guid { lo: 0x5652E28C2670D03F, hi: 0xFFF7BD2E21B5E2BE }
+/// `put_IsActive(Boolean) -> Void`
+pub const ProgressRing_put_IsActive: credexp.com.Method = credexp.com.Method { iid: IID_ProgressRing, slot: 7 }
+
+pub const IID_Selector: credexp.com.Guid = credexp.com.Guid { lo: 0x576FE61D8F7E2159, hi: 0x9E683DDE3FF87684 }
+/// `get_SelectedIndex() -> Int32`
+pub const Selector_get_SelectedIndex: credexp.com.Method = credexp.com.Method { iid: IID_Selector, slot: 6 }
+/// `put_SelectedIndex(Int32) -> Void`
+pub const Selector_put_SelectedIndex: credexp.com.Method = credexp.com.Method { iid: IID_Selector, slot: 7 }
+/// `add_SelectionChanged(Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const Selector_add_SelectionChanged: credexp.com.Method = credexp.com.Method { iid: IID_Selector, slot: 16 }
+
+pub const IID_ItemsControl: credexp.com.Guid = credexp.com.Guid { lo: 0x5B9883E2BF1CCB54, hi: 0x353D6C876F73BCAC }
+/// `get_Items() -> Microsoft.UI.Xaml.Controls.ItemCollection`
+pub const ItemsControl_get_Items: credexp.com.Method = credexp.com.Method { iid: IID_ItemsControl, slot: 8 }
+/// `put_ItemContainerStyle(Microsoft.UI.Xaml.Style) -> Void`
+pub const ItemsControl_put_ItemContainerStyle: credexp.com.Method = credexp.com.Method { iid: IID_ItemsControl, slot: 19 }
+
+pub const IID_ListViewBase: credexp.com.Guid = credexp.com.Guid { lo: 0x5BEBABCE775C57AC, hi: 0x80DDAE58813B348E }
+/// `add_ContainerContentChanging(Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.ListViewBase, Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs>) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const ListViewBase_add_ContainerContentChanging: credexp.com.Method = credexp.com.Method { iid: IID_ListViewBase, slot: 38 }
+
+pub const IID_RowArgs: credexp.com.Guid = credexp.com.Guid { lo: 0x53CEB070F4C8C937, hi: 0x710A75E54E076CA7 }
+/// `get_ItemContainer() -> Microsoft.UI.Xaml.Controls.Primitives.SelectorItem`
+pub const RowArgs_get_ItemContainer: credexp.com.Method = credexp.com.Method { iid: IID_RowArgs, slot: 6 }
+/// `get_InRecycleQueue() -> Boolean`
+pub const RowArgs_get_InRecycleQueue: credexp.com.Method = credexp.com.Method { iid: IID_RowArgs, slot: 7 }
+/// `get_ItemIndex() -> Int32`
+pub const RowArgs_get_ItemIndex: credexp.com.Method = credexp.com.Method { iid: IID_RowArgs, slot: 8 }
+/// `get_Item() -> Object`
+pub const RowArgs_get_Item: credexp.com.Method = credexp.com.Method { iid: IID_RowArgs, slot: 9 }
+
+pub const IID_NavigationView: credexp.com.Guid = credexp.com.Guid { lo: 0x53D93DD1E77A4B36, hi: 0x5C4AA7CADC65979F }
+/// `put_SelectedItem(Object) -> Void`
+pub const NavigationView_put_SelectedItem: credexp.com.Method = credexp.com.Method { iid: IID_NavigationView, slot: 35 }
+/// `add_SelectionChanged(Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.NavigationView, Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs>) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const NavigationView_add_SelectionChanged: credexp.com.Method = credexp.com.Method { iid: IID_NavigationView, slot: 52 }
+
+pub const IID_NavigationItem: credexp.com.Guid = credexp.com.Guid { lo: 0x5523D437D94EE683, hi: 0x1E474E80D4115C9C }
+/// `get_IsSelected() -> Boolean`
+pub const NavigationItem_get_IsSelected: credexp.com.Method = credexp.com.Method { iid: IID_NavigationItem, slot: 6 }
+
+pub const IID_ContentDialog: credexp.com.Guid = credexp.com.Guid { lo: 0x53054A32AC2145A3, hi: 0xCEBF159550471DA8 }
+/// `put_IsPrimaryButtonEnabled(Boolean) -> Void`
+pub const ContentDialog_put_IsPrimaryButtonEnabled: credexp.com.Method = credexp.com.Method { iid: IID_ContentDialog, slot: 31 }
+/// `add_Closed(Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.ContentDialog, Microsoft.UI.Xaml.Controls.ContentDialogClosedEventArgs>) -> System.Runtime.InteropServices.WindowsRuntime.EventRegistrationToken`
+pub const ContentDialog_add_Closed: credexp.com.Method = credexp.com.Method { iid: IID_ContentDialog, slot: 44 }
+/// `ShowAsync() -> Windows.Foundation.IAsyncOperation`1<Microsoft.UI.Xaml.Controls.ContentDialogResult>`
+pub const ContentDialog_ShowAsync: credexp.com.Method = credexp.com.Method { iid: IID_ContentDialog, slot: 55 }
+
+pub const IID_DialogClosedArgs: credexp.com.Guid = credexp.com.Guid { lo: 0x54851AB69B84E681, hi: 0xF3295BC0D3D0B288 }
+/// `get_Result() -> Microsoft.UI.Xaml.Controls.ContentDialogResult`
+pub const DialogClosedArgs_get_Result: credexp.com.Method = credexp.com.Method { iid: IID_DialogClosedArgs, slot: 6 }
+
+pub const IID_RoutedEventArgs: credexp.com.Guid = credexp.com.Guid { lo: 0x5DE31C7D0908C407, hi: 0xECC82EC671D9509C }
+/// `get_OriginalSource() -> Object`
+pub const RoutedEventArgs_get_OriginalSource: credexp.com.Method = credexp.com.Method { iid: IID_RoutedEventArgs, slot: 6 }
+
+pub const IID_ContextArgs: credexp.com.Guid = credexp.com.Guid { lo: 0x53C077B5BCEDCB98, hi: 0x516E80F352FD2E80 }
+/// `put_Handled(Boolean) -> Void`
+pub const ContextArgs_put_Handled: credexp.com.Method = credexp.com.Method { iid: IID_ContextArgs, slot: 7 }
+
+pub const IID_VisualTreeStatics: credexp.com.Guid = credexp.com.Guid { lo: 0x5BB576515AECE43C, hi: 0x5E456E4998215C85 }
+/// `GetParent(Microsoft.UI.Xaml.DependencyObject) -> Microsoft.UI.Xaml.DependencyObject`
+pub const VisualTreeStatics_GetParent: credexp.com.Method = credexp.com.Method { iid: IID_VisualTreeStatics, slot: 12 }
+
+pub const IID_AutomationStatics: credexp.com.Guid = credexp.com.Guid { lo: 0x5966112FB1E3E0F3, hi: 0xE550ADD46278DC87 }
+/// `SetAutomationId(Microsoft.UI.Xaml.DependencyObject, String) -> Void`
+pub const AutomationStatics_SetAutomationId: credexp.com.Method = credexp.com.Method { iid: IID_AutomationStatics, slot: 14 }
+/// `SetName(Microsoft.UI.Xaml.DependencyObject, String) -> Void`
+pub const AutomationStatics_SetName: credexp.com.Method = credexp.com.Method { iid: IID_AutomationStatics, slot: 32 }
+
+pub const IID_RoutedEventHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5BDF69CADAE23D85, hi: 0xCC15A2A361615B80 }
+
+pub const IID_TextChangedHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5E7C45D85D8DDCFF, hi: 0xA1C693281DC48B9B }
+
+pub const IID_SelectionChangedHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x595E0E34A232390D, hi: 0xF409998A92FA3189 }
+
+pub const IID_NavigationHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5EF4E3CCD97A5008, hi: 0xEF61D938C69651AC }
+
+pub const IID_ContainerHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5F547A50A6F1A151, hi: 0x3BDE57D5CA978D98 }
+
+pub const IID_ContextHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x5C903BD90C81075C, hi: 0x354F15BC892A8ABD }
+
+pub const IID_DialogClosedHandler: credexp.com.Guid = credexp.com.Guid { lo: 0x50EAC9BDAA8730EC, hi: 0xD99095C230DA1487 }
+
+pub const IID_PropertyValueStatics: credexp.com.Guid = credexp.com.Guid { lo: 0x4FF4D932629BDBC8, hi: 0x58E8C1C5968DB996 }
+/// `CreateString(String) -> Object`
+pub const PropertyValueStatics_CreateString: credexp.com.Method = credexp.com.Method { iid: IID_PropertyValueStatics, slot: 18 }
+
+pub const IID_PropertyValue: credexp.com.Guid = credexp.com.Guid { lo: 0x40E975544BD682DD, hi: 0x627EDE4E65829B9A }
+/// `GetString() -> String`
+pub const PropertyValue_GetString: credexp.com.Method = credexp.com.Method { iid: IID_PropertyValue, slot: 19 }
+
+pub const IID_ObjectVector: credexp.com.Guid = credexp.com.Guid { lo: 0x5B275E52B32BDCA4, hi: 0x2A8C261A6AD65DBC }
+/// `IndexOf(!0, UInt32&) -> Boolean`
+pub const ObjectVector_IndexOf: credexp.com.Method = credexp.com.Method { iid: IID_ObjectVector, slot: 9 }
+/// `Append(!0) -> Void`
+pub const ObjectVector_Append: credexp.com.Method = credexp.com.Method { iid: IID_ObjectVector, slot: 13 }
+/// `Clear() -> Void`
+pub const ObjectVector_Clear: credexp.com.Method = credexp.com.Method { iid: IID_ObjectVector, slot: 15 }
+
+pub const IID_ObjectMap: credexp.com.Guid = credexp.com.Guid { lo: 0x551255EDF5F69427, hi: 0xDDFC6D62F6D42984 }
+/// `Lookup(!0) -> !1`
+pub const ObjectMap_Lookup: credexp.com.Method = credexp.com.Method { iid: IID_ObjectMap, slot: 6 }
+
+pub const IID_TextMap: credexp.com.Guid = credexp.com.Guid { lo: 0x5EC208771B0D3570, hi: 0xCA6A5039953B2C8A }
+/// `Lookup(!0) -> !1`
+pub const TextMap_Lookup: credexp.com.Method = credexp.com.Method { iid: IID_TextMap, slot: 6 }
+/// `Insert(!0, !1) -> Boolean`
+pub const TextMap_Insert: credexp.com.Method = credexp.com.Method { iid: IID_TextMap, slot: 10 }
+
+pub const IID_PasswordVault: credexp.com.Guid = credexp.com.Guid { lo: 0x48C1C8D461FD2C0B, hi: 0xF25A20645ABC4FA5 }
+/// `Remove(Windows.Security.Credentials.PasswordCredential) -> Void`
+pub const PasswordVault_Remove: credexp.com.Method = credexp.com.Method { iid: IID_PasswordVault, slot: 7 }
+/// `RetrieveAll() -> System.Collections.Generic.IReadOnlyList`1<Windows.Security.Credentials.PasswordCredential>`
+pub const PasswordVault_RetrieveAll: credexp.com.Method = credexp.com.Method { iid: IID_PasswordVault, slot: 11 }
+
+pub const IID_PasswordCredential: credexp.com.Guid = credexp.com.Guid { lo: 0x41A7C7206AB18989, hi: 0xA02963B3ADFEC1A6 }
+/// `get_Resource() -> String`
+pub const PasswordCredential_get_Resource: credexp.com.Method = credexp.com.Method { iid: IID_PasswordCredential, slot: 6 }
+/// `get_UserName() -> String`
+pub const PasswordCredential_get_UserName: credexp.com.Method = credexp.com.Method { iid: IID_PasswordCredential, slot: 8 }
+
+pub const IID_CredentialView: credexp.com.Guid = credexp.com.Guid { lo: 0x5428A6DF4E6185AD, hi: 0x6F473F5FE417F5AF }
+/// `GetAt(UInt32) -> !0`
+pub const CredentialView_GetAt: credexp.com.Method = credexp.com.Method { iid: IID_CredentialView, slot: 6 }
+/// `get_Size() -> UInt32`
+pub const CredentialView_get_Size: credexp.com.Method = credexp.com.Method { iid: IID_CredentialView, slot: 7 }

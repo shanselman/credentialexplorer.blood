@@ -2,17 +2,67 @@
 # Regenerate: dotnet run tools/winmd.cs -- gen tools/bindings.txt src/com/abi.blood
 ApplicationStatics = Microsoft.UI.Xaml.IApplicationStatics : get_Current Start
 ApplicationFactory = Microsoft.UI.Xaml.IApplicationFactory : CreateInstance
-Application = Microsoft.UI.Xaml.IApplication : get_Resources Exit
+Application = Microsoft.UI.Xaml.IApplication : get_Resources
 ApplicationOverrides = Microsoft.UI.Xaml.IApplicationOverrides
 ApplicationInitializationCallback = Microsoft.UI.Xaml.ApplicationInitializationCallback
 XamlMetadataProvider = Microsoft.UI.Xaml.Markup.IXamlMetadataProvider
 XamlReaderStatics = Microsoft.UI.Xaml.Markup.IXamlReaderStatics : Load
 ResourceDictionary = Microsoft.UI.Xaml.IResourceDictionary : get_MergedDictionaries
 DictionaryVector = Windows.Foundation.Collections.IVector`1<Microsoft.UI.Xaml.ResourceDictionary> : Append
+Style = Microsoft.UI.Xaml.IStyle
+
 WindowFactory = Microsoft.UI.Xaml.IWindowFactory : CreateInstance
-Window = Microsoft.UI.Xaml.IWindow : put_Content put_Title Activate Close
-FrameworkElement = Microsoft.UI.Xaml.IFrameworkElement : FindName
+Window = Microsoft.UI.Xaml.IWindow : put_Content get_DispatcherQueue put_Title Activate
+Window2 = Microsoft.UI.Xaml.IWindow2 : put_SystemBackdrop get_AppWindow
+MicaFactory = Microsoft.UI.Xaml.Media.IMicaBackdropFactory : CreateInstance
+SystemBackdrop = Microsoft.UI.Xaml.Media.ISystemBackdrop
+AppWindow = Microsoft.UI.Windowing.IAppWindow : get_Id get_TitleBar Resize
+TitleBar3 = Microsoft.UI.Windowing.IAppWindowTitleBar3 : put_PreferredTheme
+DisplayAreaStatics = Microsoft.UI.Windowing.IDisplayAreaStatics : GetFromWindowId
+DisplayArea = Microsoft.UI.Windowing.IDisplayArea : get_WorkArea
+DispatcherQueue = Microsoft.UI.Dispatching.IDispatcherQueue : TryEnqueue
+DispatcherQueueHandler = Microsoft.UI.Dispatching.DispatcherQueueHandler
+
+DependencyObject = Microsoft.UI.Xaml.IDependencyObject
+UIElement = Microsoft.UI.Xaml.IUIElement : put_Visibility get_XamlRoot put_XamlRoot add_ContextRequested
+FrameworkElement = Microsoft.UI.Xaml.IFrameworkElement : get_Resources get_DataContext get_RequestedTheme put_RequestedTheme FindName
+Control = Microsoft.UI.Xaml.Controls.IControl : put_IsEnabled
+ContentControl = Microsoft.UI.Xaml.Controls.IContentControl : get_Content put_Content
 ButtonBase = Microsoft.UI.Xaml.Controls.Primitives.IButtonBase : add_Click
+MenuFlyoutItem = Microsoft.UI.Xaml.Controls.IMenuFlyoutItem : add_Click
+FlyoutBase = Microsoft.UI.Xaml.Controls.Primitives.IFlyoutBase : ShowAt Hide
+TextBlock = Microsoft.UI.Xaml.Controls.ITextBlock : put_Text
+TextBox = Microsoft.UI.Xaml.Controls.ITextBox : get_Text put_Text add_TextChanged
+InfoBar = Microsoft.UI.Xaml.Controls.IInfoBar : put_IsOpen
+ProgressRing = Microsoft.UI.Xaml.Controls.IProgressRing : put_IsActive
+Selector = Microsoft.UI.Xaml.Controls.Primitives.ISelector : get_SelectedIndex put_SelectedIndex add_SelectionChanged
+ItemsControl = Microsoft.UI.Xaml.Controls.IItemsControl : get_Items put_ItemContainerStyle
+ListViewBase = Microsoft.UI.Xaml.Controls.IListViewBase : add_ContainerContentChanging
+RowArgs = Microsoft.UI.Xaml.Controls.IContainerContentChangingEventArgs : get_ItemContainer get_InRecycleQueue get_ItemIndex get_Item
+NavigationView = Microsoft.UI.Xaml.Controls.INavigationView : put_SelectedItem add_SelectionChanged
+NavigationItem = Microsoft.UI.Xaml.Controls.INavigationViewItemBase2 : get_IsSelected
+ContentDialog = Microsoft.UI.Xaml.Controls.IContentDialog : put_IsPrimaryButtonEnabled add_Closed ShowAsync
+DialogClosedArgs = Microsoft.UI.Xaml.Controls.IContentDialogClosedEventArgs : get_Result
+RoutedEventArgs = Microsoft.UI.Xaml.IRoutedEventArgs : get_OriginalSource
+ContextArgs = Microsoft.UI.Xaml.Input.IContextRequestedEventArgs : put_Handled
+VisualTreeStatics = Microsoft.UI.Xaml.Media.IVisualTreeHelperStatics : GetParent
+AutomationStatics = Microsoft.UI.Xaml.Automation.IAutomationPropertiesStatics : SetAutomationId SetName
+
 RoutedEventHandler = Microsoft.UI.Xaml.RoutedEventHandler
-TextBlock = Microsoft.UI.Xaml.Controls.ITextBlock : put_Text get_Text
-UIElement = Microsoft.UI.Xaml.IUIElement
+TextChangedHandler = Microsoft.UI.Xaml.Controls.TextChangedEventHandler
+SelectionChangedHandler = Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler
+NavigationHandler = Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.NavigationView, Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs>
+ContainerHandler = Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.ListViewBase, Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs>
+ContextHandler = Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.UIElement, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs>
+DialogClosedHandler = Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.ContentDialog, Microsoft.UI.Xaml.Controls.ContentDialogClosedEventArgs>
+
+PropertyValueStatics = Windows.Foundation.IPropertyValueStatics : CreateString
+PropertyValue = Windows.Foundation.IPropertyValue : GetString
+ObjectVector = Windows.Foundation.Collections.IVector`1<Object> : IndexOf Append Clear
+ObjectMap = Windows.Foundation.Collections.IMap`2<Object, Object> : Lookup
+TextMap = Windows.Foundation.Collections.IMap`2<String, Object> : Lookup Insert
+
+# Credential Locker. Retrieve, RetrievePassword and Password are left out on purpose.
+PasswordVault = Windows.Security.Credentials.IPasswordVault : Remove RetrieveAll
+PasswordCredential = Windows.Security.Credentials.IPasswordCredential : get_Resource get_UserName
+CredentialView = Windows.Foundation.Collections.IVectorView`1<Windows.Security.Credentials.PasswordCredential> : GetAt get_Size

@@ -1,0 +1,100 @@
+/// Credential Locker through the WinRT `Windows.Security.Credentials.PasswordVault` class.
+///
+/// `Retrieve`, `RetrievePassword` and `Password` are not in tools/bindings.txt, so this program
+/// has no binding that could reach a secret.
+namespace credexp.native
+
+/// One locker entry: its COM object plus the two fields the app shows.
+pub struct VaultItem { object: u64, resource: str, user: str }
+
+/// The locker operations. Tests replace this layer, so no test removes a real entry.
+pub service VaultApi {
+    fn open() -> u64 fails { credexp.com.Failed }
+    fn all(vault: u64) -> Vec<VaultItem> fails { credexp.com.Failed }
+    fn remove(vault: u64, item: u64) fails { credexp.com.Failed }
+    fn release(object: u64)
+}
+
+pub layer VaultApiLive(): VaultApi needs { std.Unsafe, credexp.com.Com } {
+    fn open() -> u64 fails { credexp.com.Failed } {
+        credexp.com.activate("Windows.Security.Credentials.PasswordVault", credexp.abi.IID_PasswordVault)?
+    }
+    fn all(vault: u64) -> Vec<VaultItem> fails { credexp.com.Failed } {
+        let view = credexp.com.get(vault, credexp.abi.PasswordVault_RetrieveAll)?
+        defer credexp.com.release(view)
+        let count = credexp.com.get(view, credexp.abi.CredentialView_get_Size)?
+        let items: Vec<VaultItem> = []
+        errdefer release_items(items)
+        for i in 0..count {
+            let object = credexp.com.get1(view, credexp.abi.CredentialView_GetAt, i)?
+            errdefer credexp.com.release(object)
+            let resource = credexp.com.get_text(object, credexp.abi.PasswordCredential_get_Resource)?
+            let user = credexp.com.get_text(object, credexp.abi.PasswordCredential_get_UserName)?
+            items.push(VaultItem { object, resource, user })
+        }
+        items
+    }
+    fn remove(vault: u64, item: u64) fails { credexp.com.Failed } {
+        credexp.com.call1(vault, credexp.abi.PasswordVault_Remove, item)?
+    }
+    fn release(object: u64) { credexp.com.release(object) }
+}
+
+priv fn release_items(items: Vec<VaultItem>) needs { std.Unsafe, credexp.com.Com } {
+    for item in items { credexp.com.release(item.object) }
+}
+
+priv fn locker_error(operation: str, f: credexp.com.Failed) -> credexp.core.StoreError {
+    credexp.core.StoreError { operation: operation.clone(), code: f.code, hresult: !f.win32 }
+}
+
+pub fn list_web() -> Vec<credexp.core.Credential> needs { VaultApi } fails { credexp.core.StoreError } {
+    try {
+        let vault = VaultApi.open()?
+        defer VaultApi.release(vault)
+        let entries: Vec<credexp.core.Credential> = []
+        for item in move VaultApi.all(vault)? {
+            VaultApi.release(item.object)
+            entries.push(credexp.core.Credential { store: .Web, target: item.resource.clone(), user: item.user.clone() })
+        }
+        entries
+    } catch { f => fail locker_error("Credential Locker enumeration", f) }
+}
+
+/// Removes the one entry whose resource and user name both match, found in a fresh snapshot.
+pub fn delete_web(entry: credexp.core.Credential) needs { VaultApi } fails { credexp.core.StoreError } {
+    if entry.store != .Web || !entry.can_delete() {
+        fail credexp.core.StoreError { operation: "Credential Locker removal: unsupported identity", code: ERROR_NOT_SUPPORTED }
+    }
+    let matched: u64 = 0
+    try {
+        let vault = VaultApi.open()?
+        defer VaultApi.release(vault)
+        let items = VaultApi.all(vault)?
+        let target: u64 = 0
+        for item in items {
+            if item.resource == entry.target && item.user == entry.user {
+                matched += 1
+                target = item.object
+            }
+        }
+        let removed = if matched == 1 { try VaultApi.remove(vault, target) } else { Result<(), credexp.com.Failed>.Ok(()) }
+        for item in items { VaultApi.release(item.object) }
+        removed?
+    } catch { f => fail locker_error("Credential Locker removal", f) }
+    if matched == 0 { fail credexp.core.StoreError { operation: "Credential Locker removal", code: ERROR_NOT_FOUND } }
+    if matched > 1 { fail credexp.core.StoreError { operation: "Credential Locker removal: ambiguous identity", code: ERROR_INVALID_DATA } }
+}
+
+/// Serves the app's [[credexp.core.Credentials]] from the real Windows stores.
+pub layer Native(): credexp.core.Credentials needs { std.Unsafe, credexp.com.Com, CredApi, VaultApi } {
+    fn list(store: credexp.core.Store) -> Vec<credexp.core.Credential> fails { credexp.core.StoreError } {
+        if store == .Windows { list_windows()? } else { list_web()? }
+    }
+    fn remove(entry: credexp.core.Credential) fails { credexp.core.StoreError } {
+        if entry.store == .Windows { delete_windows(entry)? } else { delete_web(entry)? }
+    }
+    fn rename(entry: credexp.core.Credential, user: str) fails { credexp.core.StoreError } {
+        rename_windows(entry, user)?
+    }
+}

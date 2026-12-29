@@ -5,6 +5,7 @@ Package {
     src: "src"
     entry: "credexp.main"
     toolchain: "0.0.26"
+    windows: Windows { icon: "assets/AppIcon.ico", product: "Credential Explorer (Blood)", description: "Credential Explorer (Blood)" }
     ffi: Ffi {
         symbols: [
             "@indirect"
@@ -20,11 +21,26 @@ Package {
             "GetStdHandle"
             "WriteFile"
             "SetProcessDpiAwarenessContext"
+            "AcquireSRWLockExclusive"
+            "ReleaseSRWLockExclusive"
+            "TrySubmitThreadpoolCallback"
+            "GetDpiForWindow"
+            "LoadImageW"
+            "MessageBoxW"
+            "ExitProcess"
+            "SendMessageW"
+            "GetSystemTimeAsFileTime"
+            "FileTimeToSystemTime"
+            "SystemTimeToTzSpecificLocalTime"
+            "GetDateFormatEx"
+            "GetTimeFormatEx"
             "Cred*"
         ]
         windows: Link {
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
             libs: ["runtimeobject", "ole32", "advapi32", "user32"]
         }
     }
 }
+
 

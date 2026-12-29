@@ -1,0 +1,170 @@
+/// Credential metadata and the rules about it. No field can hold a secret.
+namespace credexp.core
+
+@derive(Copy, Eq, Show)
+pub enum Store { Windows, Web }
+
+@derive(Copy, Eq, Show)
+pub enum Sort { TargetUp, TargetDown, User, Type, Recent }
+
+@derive(Eq, Show)
+pub struct Credential {
+    store: Store
+    target: str
+    user: str
+    kind: u32 = 0
+    /// Last write as a Windows FILETIME (100 ns ticks since 1601, UTC).
+    modified: Option<u64> = .None
+    persistence: Option<u32> = .None
+}
+
+pub const GENERIC: u32 = 1
+pub const DOMAIN_PASSWORD: u32 = 2
+pub const DOMAIN_CERTIFICATE: u32 = 3
+pub const GENERIC_CERTIFICATE: u32 = 5
+pub const DOMAIN_EXTENDED: u32 = 6
+
+pub fn Credential.store_name(c: Credential) -> str {
+    if c.store == .Web { "Web / Credential Locker" } else { "Windows credentials" }
+}
+
+pub fn Credential.type_name(c: Credential) -> str {
+    if c.store == .Web { return "Credential Locker" }
+    match c.kind {
+        1 => "Generic",
+        2 => "Domain password",
+        3 => "Domain certificate",
+        4 => "Domain visible password (unsupported)",
+        5 => "Generic certificate",
+        6 => "Domain extended",
+        n => "Unknown type ($n)",
+    }
+}
+
+pub fn Credential.display_user(c: Credential) -> str {
+    if c.user.is_empty() { "Not supplied" } else { c.user.clone() }
+}
+
+pub fn Credential.persistence_text(c: Credential) -> str {
+    match c.persistence {
+        .Some(1) => "Logon session",
+        .Some(2) => "Local machine",
+        .Some(3) => "Enterprise (roaming depends on policy)",
+        .Some(n) => "Unknown ($n)",
+        .None => "Not supplied by this API",
+    }
+}
+
+pub fn Credential.can_delete(c: Credential) -> bool {
+    !c.target.is_empty() && (c.store == .Web || c.kind == GENERIC || c.kind == DOMAIN_PASSWORD
+        || c.kind == DOMAIN_CERTIFICATE || c.kind == GENERIC_CERTIFICATE)
+}
+
+pub fn Credential.can_edit_user(c: Credential) -> bool {
+    c.store == .Windows && !c.target.is_empty() && (c.kind == GENERIC || c.kind == DOMAIN_PASSWORD)
+}
+
+pub fn Credential.edit_note(c: Credential) -> str {
+    if c.can_edit_user() {
+        if c.kind == GENERIC {
+            "Username is editable metadata. Generic secrets are app-defined; changing this does not change a password or guarantee the app will use it."
+        } else {
+            "Username changes can affect automatic sign-in. The existing password stays unchanged."
+        }
+    } else if c.store == .Web {
+        "Username editing is unavailable: Credential Locker has no supported metadata-only update operation."
+    } else {
+        "Username editing is available only for Generic and Domain password entries. Certificate, extended, and unknown types are read-only."
+    }
+}
+
+/// Whether both name the same stored entry, by the store's own identity rules.
+pub fn Credential.same_entry(a: Credential, b: Credential) -> bool {
+    if a.store != b.store || a.kind != b.kind { return false }
+    if a.store == .Web { return a.target == b.target && a.user == b.user }
+    std.text.eq_fold(a.target, b.target) && (a.kind != DOMAIN_EXTENDED || a.user == b.user)
+}
+
+// ── Errors ──────────────────────────────────────────────────────────────────────────────────
+
+/// A failed store operation. It names the operation and code, never an entry.
+@derive(Eq, Show)
+pub struct StoreError { operation: str, code: u32, hresult: bool = false }
+
+pub fn StoreError.message(e: StoreError) -> str {
+    let hex = std.text.fmt_hex_u64_upper(e.code.to_u64(), 8)
+    let code = if e.hresult { "HRESULT 0x$hex" } else { "Win32 ${e.code}" }
+    let advice = if !e.hresult && e.code == 8 {
+        "Windows reported ERROR_NOT_ENOUGH_MEMORY. This does not establish a store capacity or RAM usage."
+    } else {
+        "No credential values were logged. Try Refresh; the store may be unavailable in this session."
+    }
+    "${e.operation} failed ($code). $advice"
+}
+
+// ── Search and sort ─────────────────────────────────────────────────────────────────────────
+
+priv fn compare_fold(a: str, b: str) -> std.Ordering { std.text.upper(a).cmp(std.text.upper(b)) }
+
+/// Positions in `all` that match `text`, in `sort` order. Equal entries keep their order.
+pub fn query(all: Vec<Credential>, text: str, sort: Sort) -> Vec<u64> {
+    let term = std.text.upper(text.trim())
+    let rows: Vec<u64> = []
+    for i in 0..all.len() {
+        let c = all[i]
+        if term.is_empty() || std.text.upper(c.target).contains(term)
+            || std.text.upper(c.user).contains(term) || std.text.upper(c.type_name()).contains(term) {
+            rows.push(i)
+        }
+    }
+    rows.sort_by { (i: u64, j: u64) -> std.Ordering =>
+        let a = all[i]
+        let b = all[j]
+        let by_target = compare_fold(a.target, b.target)
+        let first = match sort {
+            .TargetUp => by_target,
+            .TargetDown => compare_fold(b.target, a.target),
+            .User => compare_fold(a.user, b.user),
+            .Type => compare_fold(a.type_name(), b.type_name()),
+            .Recent => b.modified.unwrap_or(0).cmp(a.modified.unwrap_or(0)),
+        }
+        if first == .Equal && sort != .TargetDown { by_target } else { first }
+    }
+    rows
+}
+
+// ── Username edits ──────────────────────────────────────────────────────────────────────────
+
+pub const MAX_USER_UNITS: u64 = 513
+
+/// Why `user` cannot be saved on `c`, or an empty string when it can.
+pub fn edit_problem(c: Credential, user: str) -> str {
+    if !c.can_edit_user() { return "This credential type does not support username-only editing." }
+    if user.contains("\0") { return "The username cannot contain a null character." }
+    if std.utf16.utf8_to_utf16(user).len() > MAX_USER_UNITS { return "Use at most $MAX_USER_UNITS characters." }
+    if c.kind == DOMAIN_PASSWORD && user.trim().is_empty() { return "A domain password entry requires a username." }
+    ""
+}
+
+pub fn check_edit(c: Credential, user: str) fails { StoreError } {
+    if !edit_problem(c, user).is_empty() {
+        fail StoreError { operation: "Username update: unsupported type or invalid username", code: 87 }
+    }
+}
+
+/// Refuses an edit when the stored entry no longer matches the one the user saw.
+pub fn check_unchanged(seen: Credential, now: Credential) fails { StoreError } {
+    if !now.same_entry(seen) || now.user != seen.user || now.modified != seen.modified
+        || now.persistence != seen.persistence {
+        fail StoreError { operation: "Username update: entry changed; refresh before editing", code: 1306 }
+    }
+}
+
+// ── The store itself ────────────────────────────────────────────────────────────────────────
+
+/// Where credentials live. The app provides the native layer or the synthetic one, never both.
+pub service Credentials {
+    fn list(store: Store) -> Vec<Credential> fails { StoreError }
+    fn remove(entry: Credential) fails { StoreError }
+    fn rename(entry: Credential, user: str) fails { StoreError }
+}

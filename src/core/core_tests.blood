@@ -1,0 +1,123 @@
+/// The original app's assertion runner (Tests/Program.cs), ported. Synthetic data only.
+namespace credexp.core
+
+priv fn seen(m: Model) -> str { m.count_text.clone() }
+
+/// Runs a job against `data` the way the app does, without a window.
+priv fn settle(mut m: Model, data: u64, job: Option<Job>) {
+    if job is .Some(j) {
+        let outcome = provide { InMemory(data, 134200000000000000) } { run(j) }
+        m.finish(move outcome)
+    }
+}
+priv fn removes(data: u64) -> u64 { std.hot.with_box<Synthetic, u64>(data) { s => s.removes } }
+priv fn renames(data: u64) -> u64 { std.hot.with_box<Synthetic, u64>(data) { s => s.renames } }
+
+test "search and sort" {
+    let s = Synthetic.new(.Standard)
+    let win = s.list(.Windows)?
+    let web = s.list(.Web)?
+    assert win.len() == 163 && web.len() == 2
+    assert query(win, " CALENDAR ", .TargetUp).len() == 1
+    assert query(win, "sample-account", .User).len() == 1
+    assert query(win, "domain password", .Type).len() == 1
+    assert win[query(win, "", .TargetDown)[0]].target == "Synthetic.Service/159"
+    assert win[query(win, "", .Recent)[0]].target == "Example.Files/demo"
+    assert win[query(win, "", .Recent)[2]].target == "Example.Extended/demo"
+}
+
+test "types that cannot be identified stay read-only" {
+    let c = Credential { store: .Windows, target: "synthetic", user: "", kind: DOMAIN_EXTENDED }
+    assert !c.can_delete() && !c.can_edit_user()
+    c.kind = 999
+    assert !c.can_delete() && !c.can_edit_user() && c.type_name() == "Unknown type (999)"
+    c.kind = GENERIC
+    assert c.can_delete() && c.can_edit_user()
+    let web = Credential { store: .Web, target: "synthetic", user: "u" }
+    assert web.can_delete() && !web.can_edit_user()
+}
+
+test "username rules follow the credential type" {
+    let generic = Credential { store: .Windows, target: "t", user: "u", kind: GENERIC }
+    let domain = Credential { store: .Windows, target: "t", user: "u", kind: DOMAIN_PASSWORD }
+    assert edit_problem(generic, "") == ""
+    assert edit_problem(domain, " ") == "A domain password entry requires a username."
+    assert edit_problem(generic, "demo\0suffix") != ""
+    let long: str = ""
+    for _i in 0..513u64 { long.push("x") }
+    assert edit_problem(generic, long) == ""
+    long.push("x")
+    assert edit_problem(generic, long) != ""
+}
+
+test "errors name the operation and code only" {
+    let low_memory = StoreError { operation: "Synthetic operation", code: 8 }
+    assert low_memory.message().contains("does not establish a store capacity")
+    let locker = StoreError { operation: "Locker", code: 0x8007_0005, hresult: true }
+    assert locker.message().starts_with("Locker failed (HRESULT 0x80070005).")
+}
+
+test "counts, filtering, removal and switching stores" {
+    let data = std.hot.box_new(Synthetic.new(.Standard))
+    let m = Model { demo: true }
+    let job = m.refresh()
+    assert m.busy && m.refresh().is_none()
+    settle(mut m, data, job)
+    assert !m.busy && seen(m) == "163 shown / 163 Windows entries enumerated"
+    m.select_row(.Some(0))
+    m.set_search("does-not-exist")
+    assert m.shown.is_empty() && m.selected.is_none() && !m.empty_text.is_empty()
+    assert seen(m) == "0 shown / 163 Windows entries enumerated"
+    m.set_search("calendar")
+    m.select_row(.Some(0))
+    assert m.begin_remove().is_some()
+    assert m.finish_remove(false).is_none()
+    assert removes(data) == 0 && m.selected.is_some() && !m.busy
+    let _ = m.begin_remove()
+    settle(mut m, data, m.finish_remove(true))
+    assert removes(data) == 1 && m.selected.is_none()
+    assert seen(m) == "0 shown / 162 Windows entries enumerated"
+    settle(mut m, data, m.show(.Web))
+    assert seen(m) == "2 shown / 2 Credential Locker entries enumerated" && m.search == ""
+    assert m.windows_label() == "Windows (162)" && m.web_label() == "Web / Credential Locker (2)"
+    m.select_row(.Some(0))
+    assert !m.can_edit() && m.can_remove() && m.begin_edit().is_none()
+    std.hot.box_drop<Synthetic>(data)
+}
+
+test "username edits keep identity, count and selection rules" {
+    let data = std.hot.box_new(Synthetic.new(.Standard))
+    let m = Model { demo: true }
+    settle(mut m, data, m.refresh())
+    m.set_search("calendar")
+    m.select_row(.Some(0))
+    let _ = m.begin_edit()
+    assert m.finish_edit(.None).is_none() && renames(data) == 0 && !m.busy
+    let _ = m.begin_edit()
+    assert m.finish_edit(.Some("demo-user")).is_none() && m.status == "No changes to save."
+    let _ = m.begin_edit()
+    settle(mut m, data, m.finish_edit(.Some("edited-demo")))
+    let .Some(now) = m.current() else { std.test.fail_msg("selection lost"); return }
+    assert renames(data) == 1 && now.user == "edited-demo" && now.kind == GENERIC && now.persistence == .Some(2)
+    assert seen(m) == "1 shown / 163 Windows entries enumerated"
+    m.set_search("edited-demo")
+    m.select_row(.Some(0))
+    let _ = m.begin_edit()
+    settle(mut m, data, m.finish_edit(.Some("another-demo")))
+    assert m.selected.is_none() && seen(m) == "0 shown / 163 Windows entries enumerated"
+    std.hot.box_drop<Synthetic>(data)
+}
+
+test "a failed read is not an empty store" {
+    let data = std.hot.box_new(Synthetic.new(.Failure))
+    let m = Model { demo: true }
+    settle(mut m, data, m.refresh())
+    assert m.error.contains("Win32 5") && seen(m).contains("unavailable")
+    assert !m.can_remove() && !m.busy && m.windows_label() == "Windows (not enumerated)"
+    std.hot.box_drop<Synthetic>(data)
+    let none = std.hot.box_new(Synthetic.new(.Empty))
+    let e = Model { demo: true }
+    settle(mut e, none, e.refresh())
+    assert e.error.is_empty() && seen(e) == "0 shown / 0 Windows entries enumerated" && !e.empty_text.is_empty()
+    std.hot.box_drop<Synthetic>(none)
+}

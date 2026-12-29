@@ -1,0 +1,81 @@
+/// Demo data held in memory. This file has no access to any Windows credential API.
+namespace credexp.core
+
+pub struct Synthetic { entries: Vec<Credential>, failing: bool, removes: u64, renames: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Demo { Standard, Empty, Failure }
+
+pub fn Synthetic.new(demo: Demo) -> Synthetic {
+    let entries: Vec<Credential> = []
+    if demo != .Empty {
+        entries.push(Credential { store: .Windows, target: "Example.Calendar/demo", user: "demo-user", kind: 1,
+            persistence: .Some(2), modified: .Some(134118288000000000) })
+        entries.push(Credential { store: .Windows, target: "Example.Files/demo", user: "sample-account", kind: 2,
+            persistence: .Some(3), modified: .Some(134119152000000000) })
+        entries.push(Credential { store: .Windows, target: "Example.Extended/demo", user: "demo-user", kind: 6 })
+        entries.push(Credential { store: .Web, target: "https://example.invalid", user: "web-demo" })
+        entries.push(Credential { store: .Web, target: "Example Locker App", user: "demo-user" })
+        for i in 0..160u64 {
+            let pad = if i < 10 { "00" } else if i < 100 { "0" } else { "" }
+            entries.push(Credential { store: .Windows, target: "Synthetic.Service/$pad$i",
+                user: "virtualization-demo", kind: 1, persistence: .Some(1) })
+        }
+    }
+    Synthetic { entries, failing: demo == .Failure, removes: 0, renames: 0 }
+}
+
+priv fn position(s: Synthetic, entry: Credential, operation: str) -> u64 fails { StoreError } {
+    for i in 0..s.entries.len() {
+        if s.entries[i].same_entry(entry) { return i }
+    }
+    fail StoreError { operation: operation.clone(), code: 1168 }
+}
+
+pub fn Synthetic.list(s: Synthetic, store: Store) -> Vec<Credential> fails { StoreError } {
+    if s.failing { fail StoreError { operation: "Synthetic enumeration", code: 5 } }
+    s.entries.filter { c => c.store == store }
+}
+
+pub fn Synthetic.remove(mut s: Synthetic, entry: Credential) fails { StoreError } {
+    if !entry.can_delete() { fail StoreError { operation: "Synthetic removal: unsupported type", code: 50 } }
+    let at = position(s, entry, "Synthetic removal")?
+    let _ = try s.entries.remove(at)
+    s.removes += 1
+}
+
+pub fn Synthetic.rename(mut s: Synthetic, entry: Credential, user: str, now: u64) fails { StoreError } {
+    check_edit(entry, user)?
+    let at = position(s, entry, "Synthetic username update")?
+    check_unchanged(entry, s.entries[at])?
+    if s.entries[at].user == user { return }
+    s.entries[at].user = user.clone()
+    s.entries[at].modified = .Some(now)
+    s.renames += 1
+}
+
+/// Serves [[Credentials]] from the [[Synthetic]] in hot box `data`. `now` stamps edited entries.
+pub layer InMemory(data: u64, now: u64): Credentials {
+    fn list(store: Store) -> Vec<Credential> fails { StoreError } {
+        let s = open(data)?
+        let r = try s.list(store)
+        std.hot.box_put(data, move s)
+        r?
+    }
+    fn remove(entry: Credential) fails { StoreError } {
+        let s = open(data)?
+        let r = try s.remove(entry)
+        std.hot.box_put(data, move s)
+        r?
+    }
+    fn rename(entry: Credential, user: str) fails { StoreError } {
+        let s = open(data)?
+        let r = try s.rename(entry, user, now)
+        std.hot.box_put(data, move s)
+        r?
+    }
+}
+
+priv fn open(data: u64) -> Synthetic fails { StoreError } {
+    std.hot.try_box_take<Synthetic>(data) ?? fail StoreError { operation: "Synthetic store", code: 170 }
+}

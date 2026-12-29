@@ -67,6 +67,7 @@ string Sig(string n)
     {
         case "Object": return "cinterface(IInspectable)";
         case "String": return "string";
+        case "Windows.Foundation.Point": return "struct(Windows.Foundation.Point;f4;f4)";
         case "Int32": return "i4"; case "UInt32": return "u4"; case "Boolean": return "b1"; case "Double": return "f8";
     }
     var lt = n.IndexOf('<');
@@ -197,4 +198,3 @@ sealed class Names : ISignatureTypeProvider<string, object?>
     public string GetTypeFromReference(MetadataReader r, TypeReferenceHandle h, byte k) { var t = r.GetTypeReference(h); return r.GetString(t.Namespace) + "." + r.GetString(t.Name); }
     public string GetTypeFromSpecification(MetadataReader r, object? c, TypeSpecificationHandle h, byte k) => r.GetTypeSpecification(h).DecodeSignature(this, c);
 }
-

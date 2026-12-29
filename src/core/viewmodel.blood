@@ -1,0 +1,272 @@
+/// Everything the window shows and every rule about when it may change. It has no UI types, so
+/// tests drive it directly.
+///
+/// Store work is a [[Job]]: the model hands one out, [[run]] does it (on a worker thread in the
+/// app), and [[Model.finish]] takes the [[Outcome]] back.
+namespace credexp.core
+
+pub struct Model {
+    demo: bool
+    store: Store = .Windows
+    search: str = ""
+    sort: Sort = .TargetUp
+    all: Vec<Credential> = []
+    /// Positions in `all`, filtered and sorted.
+    shown: Vec<u64> = []
+    /// Position in `all`.
+    selected: Option<u64> = .None
+    /// The selection a running load should restore.
+    previous: Option<Credential> = .None
+    windows_count: Option<u64> = .None
+    web_count: Option<u64> = .None
+    counted: bool = false
+    busy: bool = false
+    error: str = ""
+    count_text: str = "Not enumerated"
+    status: str = "Ready"
+    empty_text: str = ""
+    /// Grows whenever the rows to show may have changed.
+    version: u64 = 0
+}
+
+pub enum Job {
+    Load { store: Store }
+    Rename { entry: Credential, user: str }
+    Remove { entry: Credential }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Change { None, Renamed, Removed }
+
+pub enum Outcome {
+    /// The store was read again, after `change` if there was one.
+    Read { change: Change, entries: Result<Vec<Credential>, StoreError> }
+    /// `change` failed, so nothing was read again.
+    Refused { change: Change, error: StoreError }
+}
+
+pub fn run(job: Job) -> Outcome needs { Credentials } {
+    match job {
+        .Load { store } => Outcome.Read { change: .None, entries: try Credentials.list(store) },
+        .Rename { entry, user } => {
+            match try Credentials.rename(entry, user) {
+                .Ok(_) => Outcome.Read { change: .Renamed, entries: try Credentials.list(entry.store) },
+                .Err(error) => Outcome.Refused { change: .Renamed, error: error.clone() },
+            }
+        },
+        .Remove { entry } => {
+            match try Credentials.remove(entry) {
+                .Ok(_) => Outcome.Read { change: .Removed, entries: try Credentials.list(entry.store) },
+                .Err(error) => Outcome.Refused { change: .Removed, error: error.clone() },
+            }
+        },
+    }
+}
+
+// ── Text the window shows ───────────────────────────────────────────────────────────────────
+
+pub fn Model.heading(m: Model) -> str {
+    if m.store == .Windows { "Windows credentials" } else { "Web / Credential Locker" }
+}
+
+pub fn Model.scope_note(m: Model) -> str {
+    let demo = if m.demo { "SYNTHETIC DEMO - no host stores are accessed. " } else { "" }
+    let note = if m.store == .Windows {
+        "Current logon credential set via CredEnumerateW. Counts describe enumerated entries, not capacity. No app ownership is inferred."
+    } else {
+        "Supported Credential Locker metadata via PasswordVault. Legacy Web Credentials coverage may differ. Not Edge, Chrome, Firefox, or other browser password databases. This API does not supply modification time or owning app."
+    }
+    "$demo$note"
+}
+
+pub fn Model.scope_summary(m: Model) -> str {
+    let demo = if m.demo { "SYNTHETIC DEMO - " } else { "" }
+    let summary = if m.store == .Windows {
+        "Current Windows logon store - secrets stay in Windows"
+    } else {
+        "Credential Locker only - not browser password databases"
+    }
+    "$demo$summary"
+}
+
+priv fn label(name: str, counted: bool, count: Option<u64>) -> str {
+    match count {
+        .Some(n) => "$name ($n)",
+        .None => if counted { "$name (not enumerated)" } else { name.clone() },
+    }
+}
+pub fn Model.windows_label(m: Model) -> str { label("Windows", m.counted, m.windows_count) }
+pub fn Model.web_label(m: Model) -> str { label("Web / Credential Locker", m.counted, m.web_count) }
+
+pub fn Model.current(m: Model) -> Option<Credential> {
+    match m.selected { .Some(i) => .Some(m.all[i].clone()), .None => .None }
+}
+pub fn Model.can_edit(m: Model) -> bool {
+    !m.busy && (match m.selected { .Some(i) => m.all[i].can_edit_user(), .None => false })
+}
+pub fn Model.can_remove(m: Model) -> bool {
+    !m.busy && (match m.selected { .Some(i) => m.all[i].can_delete(), .None => false })
+}
+
+// ── Search, sort and selection ──────────────────────────────────────────────────────────────
+
+priv fn Model.apply(mut m: Model) {
+    m.version += 1
+    m.shown = query(m.all, m.search, m.sort)
+    if m.selected is .Some(i) {
+        if !m.shown.contains(i) { m.selected = .None }
+    }
+    if !m.error.is_empty() { return }
+    let noun = if m.store == .Windows { "Windows entries" } else { "Credential Locker entries" }
+    m.count_text = "${m.shown.len()} shown / ${m.all.len()} $noun enumerated"
+    m.empty_text = if !m.shown.is_empty() { "" }
+        else if m.all.is_empty() { "No entries were returned by this store's API." }
+        else { "No metadata matches your search." }
+}
+
+pub fn Model.set_search(mut m: Model, text: str) {
+    m.search = text.clone()
+    m.apply()
+}
+pub fn Model.set_sort(mut m: Model, sort: Sort) {
+    m.sort = sort
+    m.apply()
+}
+/// Selects row `row` of the shown list, or nothing.
+pub fn Model.select_row(mut m: Model, row: Option<u64>) {
+    m.selected = match row {
+        .Some(r) if r < m.shown.len() => .Some(m.shown[r]),
+        _ => .None,
+    }
+}
+pub fn Model.selected_row(m: Model) -> Option<u64> {
+    let .Some(i) = m.selected else { return .None }
+    m.shown.find_index { x => x == i }
+}
+
+// ── Loading ─────────────────────────────────────────────────────────────────────────────────
+
+pub fn Model.refresh(mut m: Model) -> Option<Job> {
+    if m.busy { return .None }
+    m.busy = true
+    m.status = "Reading metadata..."
+    m.clear()
+    .Some(Job.Load { store: m.store })
+}
+
+pub fn Model.show(mut m: Model, store: Store) -> Option<Job> {
+    if m.busy { return .None }
+    m.store = store
+    m.search = ""
+    m.selected = .None
+    m.refresh()
+}
+
+priv fn Model.clear(mut m: Model) {
+    m.version += 1
+    m.previous = m.current()
+    m.selected = .None
+    m.all = []
+    m.shown = []
+    m.error = ""
+    m.empty_text = ""
+    m.count_text = "Reading metadata..."
+}
+
+priv fn Model.set_count(mut m: Model, count: Option<u64>) {
+    m.counted = true
+    if m.store == .Windows { m.windows_count = count } else { m.web_count = count }
+}
+
+pub fn Model.finish(mut m: Model, move outcome: Outcome) {
+    m.busy = false
+    match move outcome {
+        .Refused { change, error } => {
+            m.error = error.message()
+            m.status = if change == .Renamed {
+                "Username update failed. Refresh to check the current entry."
+            } else {
+                "Removal failed. Refresh to check the current store."
+            }
+        },
+        .Read { change, entries } => {
+            if change != .None { m.clear() }
+            if change == .Removed { m.previous = .None }
+            let ok = m.take_entries(move entries)
+            m.status = match change {
+                .Renamed => if ok { "Username updated. The existing secret was preserved." }
+                    else { "Username updated, but refreshing the store failed. The count is unavailable." },
+                .Removed => if ok { "Entry removed. You may need to sign back into its owning app." }
+                    else { "Entry removed, but refreshing the store failed. The count is unavailable." },
+                .None => if !ok { "Store unavailable. Refresh to retry." }
+                    else if m.demo { "Synthetic metadata only. Nothing is written to Windows." }
+                    else { "Metadata only. Secrets are never displayed, copied, exported, or logged." },
+            }
+        },
+    }
+}
+
+priv fn Model.take_entries(mut m: Model, move entries: Result<Vec<Credential>, StoreError>) -> bool {
+    match move entries {
+        .Ok(all) => {
+            m.all = move all
+            m.set_count(.Some(m.all.len()))
+            m.apply()
+            if m.previous is .Some(p) {
+                m.selected = m.shown.find { i => m.all[i].same_entry(p) }
+            }
+            m.previous = .None
+            true
+        },
+        .Err(error) => {
+            m.previous = .None
+            m.set_count(.None)
+            m.error = error.message()
+            m.count_text = "Count unavailable - enumeration did not succeed"
+            m.empty_text = "This store could not be enumerated. This is not an empty-store result."
+            false
+        },
+    }
+}
+
+// ── Editing and removal: ask, then change ───────────────────────────────────────────────────
+
+/// The entry to show in the edit dialog, if one may be edited. The model stays busy until
+/// [[Model.finish_edit]].
+pub fn Model.begin_edit(mut m: Model) -> Option<Credential> {
+    if !m.can_edit() { return .None }
+    m.busy = true
+    m.current()
+}
+
+/// Takes the dialog's answer; `.None` means the user cancelled.
+pub fn Model.finish_edit(mut m: Model, user: Option<str>) -> Option<Job> {
+    let .Some(entry) = m.current() else { m.busy = false; return .None }
+    match user {
+        .None => m.status = "Editing canceled. No credential was changed.",
+        .Some(name) if name == entry.user => m.status = "No changes to save.",
+        .Some(name) => {
+            m.error = ""
+            return .Some(Job.Rename { entry, user: name.clone() })
+        },
+    }
+    m.busy = false
+    .None
+}
+
+pub fn Model.begin_remove(mut m: Model) -> Option<Credential> {
+    if !m.can_remove() { return .None }
+    m.busy = true
+    m.current()
+}
+
+pub fn Model.finish_remove(mut m: Model, confirmed: bool) -> Option<Job> {
+    let .Some(entry) = m.current() else { m.busy = false; return .None }
+    if confirmed {
+        m.error = ""
+        return .Some(Job.Remove { entry })
+    }
+    m.busy = false
+    m.status = "Removal canceled. No credential was changed."
+    .None
+}

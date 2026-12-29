@@ -13,11 +13,18 @@ pub struct Guid { lo: u64, hi: u64 }
 @derive(Copy)
 pub struct Method { iid: Guid, slot: u64 }
 
+/// `Windows.Graphics.RectInt32`.
+@repr(C) @derive(Copy)
+pub struct Rect { x: i32, y: i32, width: i32, height: i32 }
+
 /// A failed HRESULT, or a Win32 error code when `win32` is set. Never carries credential text.
 @derive(Copy, Eq, Show)
 pub struct Failed { code: u32, win32: bool = false }
 
 pub const IID_IUNKNOWN: Guid = Guid { lo: 0x0000_0000_0000_0000, hi: 0x4600_0000_0000_00C0 }
+pub const IID_IAGILE_OBJECT: Guid = Guid { lo: 0x49E0_E9CC_94EA_2B94, hi: 0x905B_8FCA_64EE_FFC0 }
+/// `IWindowNative`, the classic COM interface that gives a WinUI window its HWND.
+pub const WindowNative_get_WindowHandle: Method = Method { iid: Guid { lo: 0x4CB6_BAE9_EECD_BF0E, hi: 0xBB57_CBE1_9895_8EA6 }, slot: 3 }
 pub const IID_IINSPECTABLE: Guid = Guid { lo: 0x4C6A_B12D_AF86_E2E0, hi: 0x901E_1065_AAD7_5A9C }
 pub const E_NOINTERFACE: i32 = -2147467262
 pub const S_OK: i32 = 0
@@ -33,12 +40,14 @@ pub shareable extern service Vtbl {
     @indirect fn out2(fp: u64, this: u64, a: u64, b: u64, mut r: u64) -> i32
     @indirect fn out_pair(fp: u64, this: u64, a: u64, mut r: u64, mut s: u64) -> i32
     @indirect fn query(fp: u64, this: u64, iid: Guid, mut r: u64) -> i32
+    @indirect fn out_rect(fp: u64, this: u64, mut r: Rect) -> i32
     @indirect fn create_dependency(fp: u64, user: u64, @ptr family: [u16], min_version: u64, arch: i32, lifetime: i32, artifact: u64, options: i32, mut id: u64) -> i32
     @indirect fn add_dependency(fp: u64, id: u64, rank: i32, options: i32, mut context: u64, mut full_name: u64) -> i32
 }
 
 pub shareable extern service Sys {
     fn ro_initialize(kind: i32) -> i32 = "RoInitialize"
+    fn ro_uninitialize() = "RoUninitialize"
     fn ro_factory(name: u64, iid: Guid, mut r: u64) -> i32 = "RoGetActivationFactory"
     fn ro_activate(name: u64, mut r: u64) -> i32 = "RoActivateInstance"
     fn string_create(@ptr units: [u16], len: u32, mut r: u64) -> i32 = "WindowsCreateString"
@@ -54,7 +63,28 @@ pub shareable extern service Sys {
     fn std_handle(kind: i32) -> u64 = "GetStdHandle"
     fn write_file(file: u64, @ptr bytes: [u8], len: u32, mut written: u32, overlapped: u64) -> i32 = "WriteFile"
 
+    fn lock(word: u64) = "AcquireSRWLockExclusive"
+    fn unlock(word: u64) = "ReleaseSRWLockExclusive"
+    fn submit_work(callback: u64, context: u64, environment: u64) -> i32 = "TrySubmitThreadpoolCallback"
+    fn message_box(owner: u64, @ptr text: [u16], @ptr title: [u16], flags: u32) -> i32 = "MessageBoxW"
+    fn exit_process(code: u32) = "ExitProcess"
+    fn dpi_for_window(window: u64) -> u32 = "GetDpiForWindow"
+    fn load_image(module: u64, name: u64, kind: u32, width: i32, height: i32, flags: u32) -> u64 = "LoadImageW"
+    fn send_message(window: u64, message: u32, a: u64, b: u64) -> u64 = "SendMessageW"
+    fn module_of_exe(name: u64) -> u64 = "GetModuleHandleW"
+    fn file_time_now(mut t: u64) = "GetSystemTimeAsFileTime"
+    fn file_to_system(mut t: u64, mut r: credexp.native.SystemTime) -> i32 = "FileTimeToSystemTime"
+    fn system_to_local(zone: u64, utc: credexp.native.SystemTime, mut r: credexp.native.SystemTime) -> i32 = "SystemTimeToTzSpecificLocalTime"
+    fn date_format(locale: u64, flags: u32, t: credexp.native.SystemTime, format: u64, @ptr mut r: [u16], len: i32, calendar: u64) -> i32 = "GetDateFormatEx"
+    fn time_format(locale: u64, flags: u32, t: credexp.native.SystemTime, format: u64, @ptr mut r: [u16], len: i32) -> i32 = "GetTimeFormatEx"
+    fn cred_enumerate(filter: u64, flags: u32, mut count: u32, mut list: u64) -> i32 = "CredEnumerateW"
+    fn cred_read(@ptr target: [u16], kind: u32, flags: u32, mut record: u64) -> i32 = "CredReadW"
+    fn cred_write(record: credexp.native.CredentialRecord, flags: u32) -> i32 = "CredWriteW"
+    fn cred_delete(@ptr target: [u16], kind: u32, flags: u32) -> i32 = "CredDeleteW"
+    fn cred_free(p: u64) = "CredFree"
+
     // Addresses of the C-callable functions in objects.blood.
+    @c_symbol("ce_worker") fn worker() -> std.ffi.CFn<fn(u64, u64) -> ()>
     @c_symbol("ce_handler_query") fn handler_query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     @c_symbol("ce_handler_add_ref") fn handler_add_ref() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("ce_handler_release") fn handler_release() -> std.ffi.CFn<fn(u64) -> u32>
@@ -108,6 +138,17 @@ pub fn wide(s: str) -> Vec<u16> {
     let units = std.utf16.utf8_to_utf16(s)
     units.push(0)
     units
+}
+
+/// A zero-terminated UTF-16 copy the caller frees with `Sys.free`, or 0 when memory runs out.
+pub fn alloc_wide(s: str) -> u64 needs { std.Unsafe, Com } {
+    let units = wide(s)
+    let p = Sys.alloc(units.len() * 2)
+    if p != 0 {
+        let out = std.ffi.MutPtr.from_raw<u16>(p)
+        for i in 0..units.len() { out.write_at(i, units[i]) }
+    }
+    p
 }
 
 /// A new HSTRING. The caller deletes it.
@@ -231,3 +272,27 @@ pub fn load_controls() needs { std.Unsafe, Com } fails { Failed } {
     call1(merged, credexp.abi.DictionaryVector_Append, controls)?
 }
 
+
+
+
+pub fn call2(obj: u64, m: Method, a: u64, b: u64) needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    check(Vtbl.c2(method(i, m.slot)?, i, a, b))?
+}
+
+pub fn get_rect(obj: u64, m: Method) -> Rect needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    let r = Rect { x: 0, y: 0, width: 0, height: 0 }
+    check(Vtbl.out_rect(method(i, m.slot)?, i, mut r))?
+    r
+}
+
+/// The visual parent of `element`, or 0 at the top or for something outside the visual tree.
+pub fn parent(tree: u64, element: u64) -> u64 needs { std.Unsafe, Com } {
+    let e = query(element, credexp.abi.IID_DependencyObject) ?? 0
+    if e == 0 { return 0 }
+    defer release(e)
+    get1(tree, credexp.abi.VisualTreeStatics_GetParent, e) ?? 0
+}

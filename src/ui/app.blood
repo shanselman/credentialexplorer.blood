@@ -1,0 +1,555 @@
+/// The WinUI window: builds it, copies the [[credexp.core.Model]] into it, and turns events into
+/// model calls.
+///
+/// XAML events arrive as C calls with no Blood state, so the [[App]] lives in a hot box and each
+/// handler carries the box's handle. While one event runs the box is empty, so events that our own
+/// property changes raise find nothing and are dropped. That replaces the usual "updating" flag.
+namespace credexp.ui
+
+pub enum Dialog { None, Edit, Remove }
+
+pub struct App {
+    model: credexp.core.Model
+    /// The synthetic store's box in demo mode, else none.
+    demo: Option<u64>
+    window: u64 = 0
+    root: u64 = 0
+    dialog: u64 = 0
+    dialog_kind: Dialog = .None
+    ticket: u64 = 0
+    dispatcher: u64 = 0
+    done: u64 = 0
+    /// `IPropertyValueStatics`, which boxes strings.
+    boxer: u64 = 0
+    /// The model version the list shows.
+    drawn: u64 = 0
+}
+
+pub const EVENT_START: u64 = 1
+priv const EVENT_STORE: u64 = 2
+priv const EVENT_SEARCH: u64 = 3
+priv const EVENT_SORT: u64 = 4
+priv const EVENT_SELECT: u64 = 5
+priv const EVENT_REFRESH: u64 = 6
+priv const EVENT_EDIT: u64 = 7
+priv const EVENT_REMOVE: u64 = 8
+priv const EVENT_ROW: u64 = 9
+priv const EVENT_CONTEXT: u64 = 10
+priv const EVENT_ABOUT: u64 = 11
+priv const EVENT_CLOSE_ABOUT: u64 = 12
+priv const EVENT_CLOSE_APPEARANCE: u64 = 13
+priv const EVENT_THEME: u64 = 14
+priv const EVENT_DENSITY: u64 = 15
+priv const EVENT_DIALOG_TEXT: u64 = 16
+priv const EVENT_DIALOG_CLOSED: u64 = 17
+priv const EVENT_DONE: u64 = 18
+
+/// Writes a diagnostic line to stderr. Callers pass event numbers and error codes only.
+pub fn trace(s: str) needs { credexp.com.Com } {
+    let line = "$s\n"
+    let written: u32 = 0
+    let _ = credexp.com.Sys.write_file(credexp.com.Sys.std_handle(-12), std.bytes.of_str(line), line.len().to_u32(), mut written, 0)
+}
+
+/// Reports a failed start and ends the process, since no window will appear.
+pub fn fatal(f: credexp.com.Failed) needs { credexp.com.Com } {
+    let text = "Credential Explorer could not start (${hex(f.code)}). It needs Windows 11 and Windows App Runtime 2.5.1 or newer."
+    trace(text)
+    let _ = credexp.com.Sys.message_box(0, credexp.com.wide(text), credexp.com.wide("Credential Explorer"), 0x10)
+    credexp.com.Sys.exit_process(1)
+}
+
+pub fn hex(code: u32) -> str { "0x${std.text.fmt_hex_u64_upper(code.to_u64(), 8)}" }
+
+// ── Element helpers ─────────────────────────────────────────────────────────────────────────
+
+/// The element called `name` under `root`. The caller releases it.
+priv fn find(root: u64, name: str) -> u64 needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let e = credexp.com.get_named(root, credexp.abi.FrameworkElement_FindName, name)?
+    if e == 0 { fail credexp.com.Failed { code: 0x8000_4003 } }
+    e
+}
+priv fn put(root: u64, name: str, m: credexp.com.Method, value: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let e = find(root, name)?
+    defer credexp.com.release(e)
+    credexp.com.call1(e, m, value)?
+}
+priv fn read(root: u64, name: str, m: credexp.com.Method) -> u64 needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let e = find(root, name)?
+    defer credexp.com.release(e)
+    credexp.com.get(e, m)?
+}
+priv fn set_text(root: u64, name: str, text: str) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let e = find(root, name)?
+    defer credexp.com.release(e)
+    credexp.com.put_text(e, credexp.abi.TextBlock_put_Text, text)?
+}
+priv fn show(root: u64, name: str, visible: bool) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    put(root, name, credexp.abi.UIElement_put_Visibility, if visible { 0 } else { 1 })?
+}
+priv fn enable(root: u64, name: str, enabled: bool) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    put(root, name, credexp.abi.Control_put_IsEnabled, if enabled { 1 } else { 0 })?
+}
+/// Handles event `m` of the element called `name` as `event`.
+priv fn on(app: u64, root: u64, name: str, m: credexp.com.Method, iid: credexp.com.Guid, event: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let h = credexp.com.handler(app, event, iid)?
+    defer credexp.com.release(h)
+    let e = find(root, name)?
+    defer credexp.com.release(e)
+    let _ = credexp.com.get1(e, m, h)?
+}
+priv fn on_click(app: u64, root: u64, name: str, event: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    on(app, root, name, credexp.abi.ButtonBase_add_Click, credexp.abi.IID_RoutedEventHandler, event)?
+}
+priv fn boxed(a: App, text: str) -> u64 needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    credexp.com.get_named(a.boxer, credexp.abi.PropertyValueStatics_CreateString, text)?
+}
+priv fn load_xaml(text: str) -> u64 needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let reader = credexp.com.factory("Microsoft.UI.Xaml.Markup.XamlReader", credexp.abi.IID_XamlReaderStatics)?
+    defer credexp.com.release(reader)
+    credexp.com.get_named(reader, credexp.abi.XamlReaderStatics_Load, text)?
+}
+
+// ── Startup ─────────────────────────────────────────────────────────────────────────────────
+
+pub fn on_launched(app: u64) needs { std.Unsafe, credexp.com.Com } {
+    let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+    let r = try launch(mut a, app)
+    std.hot.box_put(app, move a)
+    if r is .Err(f) { fatal(f) }
+}
+
+priv fn launch(mut a: App, app: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    credexp.com.load_controls()?
+    a.boxer = credexp.com.factory("Windows.Foundation.PropertyValue", credexp.abi.IID_PropertyValueStatics)?
+    a.window = credexp.com.compose("Microsoft.UI.Xaml.Window", credexp.abi.WindowFactory_CreateInstance)?
+    a.dispatcher = credexp.com.get(a.window, credexp.abi.Window_get_DispatcherQueue)?
+    a.done = credexp.com.handler(app, EVENT_DONE, credexp.abi.IID_DispatcherQueueHandler)?
+    prepare_window(a)?
+    a.root = load_xaml(PAGE)?
+    let root = a.root
+    connect(app, root)?
+    let content = credexp.com.query(root, credexp.abi.IID_UIElement)?
+    defer credexp.com.release(content)
+    credexp.com.call1(a.window, credexp.abi.Window_put_Content, content)?
+    let windows = find(root, "WindowsStore")?
+    defer credexp.com.release(windows)
+    put(root, "StoreNavigation", credexp.abi.NavigationView_put_SelectedItem, windows)?
+    let job = a.model.refresh()
+    a.begin(move job)
+    render(mut a)?
+    credexp.com.call(a.window, credexp.abi.Window_Activate)?
+}
+
+priv fn prepare_window(a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let title = if a.model.demo { "Credential Explorer - Synthetic demo" } else { "Credential Explorer" }
+    credexp.com.put_text(a.window, credexp.abi.Window_put_Title, title)?
+    let mica_object = credexp.com.compose("Microsoft.UI.Xaml.Media.MicaBackdrop", credexp.abi.MicaFactory_CreateInstance)?
+    defer credexp.com.release(mica_object)
+    let mica = credexp.com.query(mica_object, credexp.abi.IID_SystemBackdrop)?
+    defer credexp.com.release(mica)
+    credexp.com.call1(a.window, credexp.abi.Window2_put_SystemBackdrop, mica)?
+    set_title_bar_theme(a, 3)?
+
+    let hwnd = credexp.com.get(a.window, credexp.com.WindowNative_get_WindowHandle)?
+    // The exe's own icon is resource 1. 0x80 is WM_SETICON: small icon, then big.
+    let exe = credexp.com.Sys.module_of_exe(0)
+    let _ = credexp.com.Sys.send_message(hwnd, 0x80, 0, credexp.com.Sys.load_image(exe, 1, 1, 16, 16, 0))
+    let _ = credexp.com.Sys.send_message(hwnd, 0x80, 1, credexp.com.Sys.load_image(exe, 1, 1, 48, 48, 0))
+
+    let host = credexp.com.get(a.window, credexp.abi.Window2_get_AppWindow)?
+    defer credexp.com.release(host)
+    let id = credexp.com.get(host, credexp.abi.AppWindow_get_Id)?
+    let displays = credexp.com.factory("Microsoft.UI.Windowing.DisplayArea", credexp.abi.IID_DisplayAreaStatics)?
+    defer credexp.com.release(displays)
+    let display: u64 = 0
+    // 2 is DisplayAreaFallback.Nearest.
+    credexp.com.check(credexp.com.Vtbl.out2(credexp.com.method(displays, credexp.abi.DisplayAreaStatics_GetFromWindowId.slot)?, displays, id, 2, mut display))?
+    defer credexp.com.release(display)
+    let area = credexp.com.get_rect(display, credexp.abi.DisplayArea_get_WorkArea)?
+    let dpi = credexp.com.Sys.dpi_for_window(hwnd).to_i32()
+    let width = std.num.min(1200 * dpi / 96, area.width).to_u32().to_u64()
+    let height = std.num.min(800 * dpi / 96, area.height).to_u32().to_u64()
+    credexp.com.call1(host, credexp.abi.AppWindow_Resize, width | (height << 32))?
+}
+
+/// 1 light, 2 dark, 3 follows the app mode.
+priv fn set_title_bar_theme(a: App, theme: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let host = credexp.com.get(a.window, credexp.abi.Window2_get_AppWindow)?
+    defer credexp.com.release(host)
+    let bar = credexp.com.get(host, credexp.abi.AppWindow_get_TitleBar)?
+    defer credexp.com.release(bar)
+    credexp.com.call1(bar, credexp.abi.TitleBar3_put_PreferredTheme, theme)?
+}
+
+priv fn connect(app: u64, root: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let selected = credexp.abi.Selector_add_SelectionChanged
+    let selection = credexp.abi.IID_SelectionChangedHandler
+    on(app, root, "StoreNavigation", credexp.abi.NavigationView_add_SelectionChanged, credexp.abi.IID_NavigationHandler, EVENT_STORE)?
+    on(app, root, "CredentialSearch", credexp.abi.TextBox_add_TextChanged, credexp.abi.IID_TextChangedHandler, EVENT_SEARCH)?
+    on(app, root, "CredentialSort", selected, selection, EVENT_SORT)?
+    on(app, root, "CredentialList", selected, selection, EVENT_SELECT)?
+    on(app, root, "CredentialList", credexp.abi.ListViewBase_add_ContainerContentChanging, credexp.abi.IID_ContainerHandler, EVENT_ROW)?
+    on(app, root, "CredentialList", credexp.abi.UIElement_add_ContextRequested, credexp.abi.IID_ContextHandler, EVENT_CONTEXT)?
+    on(app, root, "ThemePicker", selected, selection, EVENT_THEME)?
+    on(app, root, "DensityPicker", selected, selection, EVENT_DENSITY)?
+    on_click(app, root, "RefreshCredentials", EVENT_REFRESH)?
+    on_click(app, root, "EditUserName", EVENT_EDIT)?
+    on_click(app, root, "RemoveCredential", EVENT_REMOVE)?
+    on_click(app, root, "AboutStore", EVENT_ABOUT)?
+    on_click(app, root, "CloseAboutStore", EVENT_CLOSE_ABOUT)?
+    on_click(app, root, "CloseAppearance", EVENT_CLOSE_APPEARANCE)?
+    let menu = credexp.abi.MenuFlyoutItem_add_Click
+    let click = credexp.abi.IID_RoutedEventHandler
+    on(app, root, "ContextRefresh", menu, click, EVENT_REFRESH)?
+    on(app, root, "ContextEditUserName", menu, click, EVENT_EDIT)?
+    on(app, root, "ContextRemoveCredential", menu, click, EVENT_REMOVE)?
+}
+
+// ── Events ──────────────────────────────────────────────────────────────────────────────────
+
+pub fn on_event(app: u64, event: u64, sender: u64, args: u64) needs { std.Unsafe, credexp.com.Com } {
+    let r = if event == EVENT_START {
+        try credexp.com.create_application(app)
+    } else if event == EVENT_ROW {
+        // Rows are realized during layout, sometimes inside another event, and need no app state.
+        try label_row(args)
+    } else {
+        let .Some(a) = std.hot.try_box_take<App>(app) else { return }
+        let handled = try a.handle(app, event, args)
+        std.hot.box_put(app, move a)
+        handled
+    }
+    if r is .Err(f) { trace("event $event failed: ${hex(f.code)}") }
+}
+
+priv fn App.handle(mut a: App, app: u64, event: u64, args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let root = a.root
+    if event == EVENT_DONE {
+        a.take_outcome()
+    } else if event == EVENT_STORE {
+        let web = read(root, "WebStore", credexp.abi.NavigationItem_get_IsSelected)? != 0
+        let store: credexp.core.Store = if web { .Web } else { .Windows }
+        if store == a.model.store { return }
+        let job = a.model.show(store)
+        a.begin(move job)
+    } else if event == EVENT_SEARCH {
+        let e = find(root, "CredentialSearch")?
+        defer credexp.com.release(e)
+        let text = credexp.com.get_text(e, credexp.abi.TextBox_get_Text)?
+        if a.model.busy || text == a.model.search { return }
+        a.model.set_search(text)
+    } else if event == EVENT_SORT {
+        let sorts: [credexp.core.Sort; 5] = [.TargetUp, .TargetDown, .User, .Type, .Recent]
+        let i = read(root, "CredentialSort", credexp.abi.Selector_get_SelectedIndex)?
+        if i >= 5 || sorts[i] == a.model.sort { return }
+        a.model.set_sort(sorts[i])
+    } else if event == EVENT_SELECT {
+        if a.model.busy { return }
+        let i = read(root, "CredentialList", credexp.abi.Selector_get_SelectedIndex)?
+        a.model.select_row(if i > std.i32.MAX.to_u64() { .None } else { .Some(i) })
+    } else if event == EVENT_REFRESH {
+        let job = a.model.refresh()
+        a.begin(move job)
+    } else if event == EVENT_EDIT {
+        if a.model.begin_edit() is .Some(entry) { a.open_edit(app, entry)? }
+    } else if event == EVENT_REMOVE {
+        if a.model.begin_remove() is .Some(entry) { a.open_remove(app, entry)? }
+    } else if event == EVENT_DIALOG_TEXT {
+        return a.check_dialog()?
+    } else if event == EVENT_DIALOG_CLOSED {
+        a.close_dialog(args)?
+    } else if event == EVENT_CONTEXT {
+        a.pick_context_row(args)?
+    } else if event == EVENT_ABOUT {
+        let link = find(root, "AboutStore")?
+        defer credexp.com.release(link)
+        let element = credexp.com.query(link, credexp.abi.IID_FrameworkElement)?
+        defer credexp.com.release(element)
+        return put(root, "AboutFlyout", credexp.abi.FlyoutBase_ShowAt, element)?
+    } else if event == EVENT_CLOSE_ABOUT || event == EVENT_CLOSE_APPEARANCE {
+        let flyout = find(root, if event == EVENT_CLOSE_ABOUT { "AboutFlyout" } else { "AppearanceFlyout" })?
+        defer credexp.com.release(flyout)
+        return credexp.com.call(flyout, credexp.abi.FlyoutBase_Hide)?
+    } else if event == EVENT_THEME {
+        let i = read(root, "ThemePicker", credexp.abi.Selector_get_SelectedIndex)?
+        credexp.com.call1(root, credexp.abi.FrameworkElement_put_RequestedTheme, i)?
+        return set_title_bar_theme(a, if i == 0 { 3 } else { i })?
+    } else if event == EVENT_DENSITY {
+        return a.set_density()?
+    }
+    render(mut a)?
+}
+
+/// Sends a job to the thread pool.
+priv fn App.begin(mut a: App, move job: Option<credexp.core.Job>) needs { credexp.com.Com } {
+    if job.is_none() { return }
+    let ticket = credexp.native.Ticket { job: move job, demo: a.demo, dispatcher: a.dispatcher, done: a.done }
+    a.ticket = std.hot.box_new_shared(move ticket)
+    if !credexp.native.start(a.ticket) {
+        let code = credexp.com.Sys.last_error()
+        std.hot.box_drop<credexp.native.Ticket>(a.ticket)
+        a.ticket = 0
+        let error = credexp.core.StoreError { operation: "Starting background work", code }
+        a.model.finish(credexp.core.Outcome.Read { change: .None, entries: .Err(error) })
+    }
+}
+
+priv fn App.take_outcome(mut a: App) {
+    let .Some(t) = std.hot.try_box_into_inner<credexp.native.Ticket>(a.ticket) else { return }
+    a.ticket = 0
+    let credexp.native.Ticket { outcome, .. } = move t
+    if move outcome is .Some(o) { a.model.finish(move o) }
+}
+
+priv fn App.set_density(a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let compact = read(a.root, "DensityPicker", credexp.abi.Selector_get_SelectedIndex)? == 1
+    let resources = credexp.com.get(a.root, credexp.abi.FrameworkElement_get_Resources)?
+    defer credexp.com.release(resources)
+    let key = boxed(a, if compact { "CompactRowStyle" } else { "ComfortableRowStyle" })?
+    defer credexp.com.release(key)
+    let found = credexp.com.get1(resources, credexp.abi.ObjectMap_Lookup, key)?
+    defer credexp.com.release(found)
+    let style = credexp.com.query(found, credexp.abi.IID_Style)?
+    defer credexp.com.release(style)
+    put(a.root, "CredentialList", credexp.abi.ItemsControl_put_ItemContainerStyle, style)?
+}
+
+// ── Copying the model into the window ───────────────────────────────────────────────────────
+
+priv fn render(mut a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let root = a.root
+    let ready = !a.model.busy
+    set_text(root, "StoreHeading", a.model.heading())?
+    set_text(root, "ScopeSummary", a.model.scope_summary())?
+    set_text(root, "ScopeText", a.model.scope_note())?
+    set_text(root, "CredentialCount", a.model.count_text)?
+    set_text(root, "StatusText", a.model.status)?
+    set_text(root, "ErrorText", a.model.error)?
+    set_text(root, "EmptyState", a.model.empty_text)?
+    show(root, "EmptyState", !a.model.empty_text.is_empty())?
+    put(root, "StoreError", credexp.abi.InfoBar_put_IsOpen, if a.model.error.is_empty() { 0 } else { 1 })?
+    set_label(a, "WindowsStore", a.model.windows_label())?
+    set_label(a, "WebStore", a.model.web_label())?
+    put(root, "Busy", credexp.abi.ProgressRing_put_IsActive, if ready { 0 } else { 1 })?
+    show(root, "Busy", !ready)?
+
+    let search = find(root, "CredentialSearch")?
+    defer credexp.com.release(search)
+    if credexp.com.get_text(search, credexp.abi.TextBox_get_Text)? != a.model.search {
+        credexp.com.put_text(search, credexp.abi.TextBox_put_Text, a.model.search)?
+    }
+    if a.drawn != a.model.version {
+        fill_list(a)?
+        a.drawn = a.model.version
+    }
+    let row: i32 = match a.model.selected_row() { .Some(r) => r.to_i32(), .None => -1 }
+    if read(root, "CredentialList", credexp.abi.Selector_get_SelectedIndex)?.to_u32().to_i32() != row {
+        put(root, "CredentialList", credexp.abi.Selector_put_SelectedIndex, row.to_u32().to_u64())?
+    }
+    show_details(a)?
+
+    for name in ["StoreNavigation", "AppearanceOptions", "CredentialSearch", "CredentialSort", "CredentialList", "RefreshCredentials", "ContextRefresh"] {
+        enable(root, name, ready)?
+    }
+    for name in ["EditUserName", "ContextEditUserName"] { enable(root, name, a.model.can_edit())? }
+    for name in ["RemoveCredential", "ContextRemoveCredential"] { enable(root, name, a.model.can_remove())? }
+}
+
+priv fn set_label(a: App, name: str, text: str) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let content = boxed(a, text)?
+    defer credexp.com.release(content)
+    put(a.root, name, credexp.abi.ContentControl_put_Content, content)?
+}
+
+priv fn date_text(modified: Option<u64>, long: bool) -> str needs { credexp.com.Com } {
+    match modified {
+        .Some(t) => credexp.native.local_time(t, long),
+        .None => if long { "Not supplied by this API" } else { "Not supplied" },
+    }
+}
+
+priv fn show_details(a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let root = a.root
+    let entry = a.model.current()
+    show(root, "DetailHint", entry.is_none())?
+    show(root, "DetailScroll", entry.is_some())?
+    let .Some(c) = entry else { return }
+    set_text(root, "DetailTarget", c.target)?
+    set_text(root, "DetailUserName", c.display_user())?
+    set_text(root, "DetailType", c.type_name())?
+    set_text(root, "DetailModified", date_text(c.modified, true))?
+    set_text(root, "DetailPersistence", c.persistence_text())?
+    set_text(root, "DetailEditNote", c.edit_note())?
+}
+
+/// Rebuilds the rows. ItemCollection's ReplaceAll is not implemented in WinUI, so this appends;
+/// layout runs later, so the list still draws once.
+priv fn fill_list(a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let items = read(a.root, "CredentialList", credexp.abi.ItemsControl_get_Items)?
+    defer credexp.com.release(items)
+    credexp.com.call(items, credexp.abi.ObjectVector_Clear)?
+    for i in a.model.shown {
+        let row = row_object(a, a.model.all[i])?
+        defer credexp.com.release(row)
+        credexp.com.call1(items, credexp.abi.ObjectVector_Append, row)?
+    }
+}
+/// A `PropertySet` holding the text one row shows.
+priv fn row_object(a: App, c: credexp.core.Credential) -> u64 needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let row = credexp.com.activate("Windows.Foundation.Collections.PropertySet", credexp.abi.IID_TextMap)?
+    errdefer credexp.com.release(row)
+    let user = c.display_user()
+    let kind = c.type_name()
+    // Segoe Fluent Icons: a globe or a contact card.
+    put_key(a, row, "Icon", if c.store == .Web { "\u{E774}" } else { "\u{E8D7}" })?
+    put_key(a, row, "Target", c.target)?
+    put_key(a, row, "User", user)?
+    put_key(a, row, "Type", kind)?
+    put_key(a, row, "Date", date_text(c.modified, false))?
+    put_key(a, row, "Modified", date_text(c.modified, true))?
+    put_key(a, row, "Name", "${c.target}, $user, $kind")?
+    row
+}
+
+priv fn put_key(a: App, row: u64, key: str, text: str) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let value = boxed(a, text)?
+    defer credexp.com.release(value)
+    let k = credexp.com.hstring(key)?
+    defer credexp.com.drop_string(k)
+    let replaced: u64 = 0
+    credexp.com.check(credexp.com.Vtbl.out2(credexp.com.method(row, credexp.abi.TextMap_Insert.slot)?, row, k, value, mut replaced))?
+}
+
+/// Gives a realized row the accessible name and ID that screen readers and UI tests use.
+priv fn label_row(args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    if credexp.com.get(args, credexp.abi.RowArgs_get_InRecycleQueue)? != 0 { return }
+    let row = credexp.com.get(args, credexp.abi.RowArgs_get_Item)?
+    defer credexp.com.release(row)
+    let container = credexp.com.get(args, credexp.abi.RowArgs_get_ItemContainer)?
+    defer credexp.com.release(container)
+    let element = credexp.com.query(container, credexp.abi.IID_DependencyObject)?
+    defer credexp.com.release(element)
+    let value = credexp.com.get_named(row, credexp.abi.TextMap_Lookup, "Name")?
+    defer credexp.com.release(value)
+    let name = credexp.com.get(value, credexp.abi.PropertyValue_GetString)?
+    defer credexp.com.drop_string(name)
+    let index = credexp.com.get(args, credexp.abi.RowArgs_get_ItemIndex)?
+    let id = credexp.com.hstring("CredentialRow$index")?
+    defer credexp.com.drop_string(id)
+    let automation = credexp.com.factory("Microsoft.UI.Xaml.Automation.AutomationProperties", credexp.abi.IID_AutomationStatics)?
+    defer credexp.com.release(automation)
+    credexp.com.call2(automation, credexp.abi.AutomationStatics_SetName, element, name)?
+    credexp.com.call2(automation, credexp.abi.AutomationStatics_SetAutomationId, element, id)?
+}
+
+// ── Context menu ────────────────────────────────────────────────────────────────────────────
+
+/// Selects the row under the pointer or focus. The list then opens its own ContextFlyout; away
+/// from any row the event is marked handled, so no menu opens.
+priv fn App.pick_context_row(mut a: App, args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let items = read(a.root, "CredentialList", credexp.abi.ItemsControl_get_Items)?
+    defer credexp.com.release(items)
+    let tree = credexp.com.factory("Microsoft.UI.Xaml.Media.VisualTreeHelper", credexp.abi.IID_VisualTreeStatics)?
+    defer credexp.com.release(tree)
+    let at = credexp.com.get(args, credexp.abi.RoutedEventArgs_get_OriginalSource)?
+    let row: Option<u64> = .None
+    while at != 0 && row.is_none() {
+        row = row_of(items, at)
+        let next = if row.is_none() { credexp.com.parent(tree, at) } else { 0 }
+        credexp.com.release(at)
+        at = next
+    }
+    if row.is_none() || a.model.busy {
+        return credexp.com.call1(args, credexp.abi.ContextArgs_put_Handled, 1)?
+    }
+    a.model.select_row(row)
+}
+
+/// The list position of the row that `element` shows, through its DataContext or its Content.
+priv fn row_of(items: u64, element: u64) -> Option<u64> needs { std.Unsafe, credexp.com.Com } {
+    for m in [credexp.abi.FrameworkElement_get_DataContext, credexp.abi.ContentControl_get_Content] {
+        // Most elements lack one of the two interfaces.
+        let item = credexp.com.get(element, m) ?? 0
+        if item != 0 {
+            defer credexp.com.release(item)
+            let index: u64 = 0
+            let found: u64 = 0
+            let slot = credexp.abi.ObjectVector_IndexOf.slot
+            let hr = credexp.com.Vtbl.out_pair(credexp.com.load(credexp.com.load(items) + slot * 8), items, item, mut index, mut found)
+            if hr >= 0 && found != 0 { return .Some(index) }
+        }
+    }
+    .None
+}
+
+// ── Dialogs ─────────────────────────────────────────────────────────────────────────────────
+
+priv fn App.open_edit(mut a: App, app: u64, entry: credexp.core.Credential) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let d = load_xaml(EDIT_DIALOG)?
+    a.dialog = d
+    a.dialog_kind = .Edit
+    set_text(d, "EditTarget", entry.target)?
+    set_text(d, "EditType", entry.type_name())?
+    set_text(d, "EditNote", entry.edit_note())?
+    show(d, "EditDemoNotice", a.model.demo)?
+    let input = find(d, "EditUserNameInput")?
+    defer credexp.com.release(input)
+    credexp.com.put_text(input, credexp.abi.TextBox_put_Text, entry.user)?
+    on(app, d, "EditUserNameInput", credexp.abi.TextBox_add_TextChanged, credexp.abi.IID_TextChangedHandler, EVENT_DIALOG_TEXT)?
+    a.open_dialog(app)?
+}
+
+priv fn App.open_remove(mut a: App, app: u64, entry: credexp.core.Credential) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let d = load_xaml(REMOVE_DIALOG)?
+    a.dialog = d
+    a.dialog_kind = .Remove
+    set_text(d, "RemoveEntry", "Store: ${entry.store_name()}\nTarget / resource: ${entry.target}\nUsername: ${entry.display_user()}\nType: ${entry.type_name()}")?
+    show(d, "RemoveDemoNotice", a.model.demo)?
+    a.open_dialog(app)?
+}
+
+priv fn App.open_dialog(a: App, app: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let d = a.dialog
+    let host = credexp.com.get(a.root, credexp.abi.UIElement_get_XamlRoot)?
+    defer credexp.com.release(host)
+    credexp.com.call1(d, credexp.abi.UIElement_put_XamlRoot, host)?
+    let theme = credexp.com.get(a.root, credexp.abi.FrameworkElement_get_RequestedTheme)?
+    credexp.com.call1(d, credexp.abi.FrameworkElement_put_RequestedTheme, theme)?
+    let h = credexp.com.handler(app, EVENT_DIALOG_CLOSED, credexp.abi.IID_DialogClosedHandler)?
+    defer credexp.com.release(h)
+    let _ = credexp.com.get1(d, credexp.abi.ContentDialog_add_Closed, h)?
+    credexp.com.release(credexp.com.get(d, credexp.abi.ContentDialog_ShowAsync)?)
+}
+
+/// Enables Save only for a changed, valid name, and explains an invalid one.
+priv fn App.check_dialog(a: App) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let .Some(entry) = a.model.current() else { return }
+    let user = a.dialog_user()?
+    let problem = credexp.core.edit_problem(entry, user)
+    set_text(a.dialog, "EditValidationError", problem)?
+    show(a.dialog, "EditValidationError", !problem.is_empty())?
+    let can_save = problem.is_empty() && user != entry.user
+    credexp.com.call1(a.dialog, credexp.abi.ContentDialog_put_IsPrimaryButtonEnabled, if can_save { 1 } else { 0 })?
+}
+
+priv fn App.dialog_user(a: App) -> str needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    let input = find(a.dialog, "EditUserNameInput")?
+    defer credexp.com.release(input)
+    credexp.com.get_text(input, credexp.abi.TextBox_get_Text)?
+}
+
+priv fn App.close_dialog(mut a: App, args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    // 1 is ContentDialogResult.Primary; Escape, Cancel and closing all give 0.
+    let accepted = credexp.com.get(args, credexp.abi.DialogClosedArgs_get_Result)? == 1
+    let user: Option<str> = if accepted && a.dialog_kind is .Edit { .Some(a.dialog_user()?) } else { .None }
+    let job = match a.dialog_kind {
+        .Edit => a.model.finish_edit(user),
+        .Remove => a.model.finish_remove(accepted),
+        .None => Option<credexp.core.Job>.None,
+    }
+    credexp.com.release(a.dialog)
+    a.dialog = 0
+    a.dialog_kind = .None
+    a.begin(move job)
+}

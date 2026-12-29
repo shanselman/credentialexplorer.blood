@@ -24,4 +24,3 @@ pub fn start_runtime() needs { Com } fails { Failed } {
     check(hr)?
     Sys.free(name)
 }
-

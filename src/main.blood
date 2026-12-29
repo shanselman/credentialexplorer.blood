@@ -1,19 +1,39 @@
+/// Entry point: starts COM and the Windows App Runtime, then hands the thread to XAML.
 namespace credexp
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env } {
+    let args = std.os.args()
+    let demo: Option<credexp.core.Demo> = if args.contains("--demo-empty") { .Some(.Empty) }
+        else if args.contains("--demo-failure") { .Some(.Failure) }
+        else if args.contains("--demo") { .Some(.Standard) }
+        else { .None }
     provide { std.Unsafe } { provide { credexp.com.Com } {
-        try { start()?; 0 } catch { credexp.com.Failed { code, .. } => { std.sys.Stdio.eprintln("failed $code"); 1 } }
+        if args.contains("--native-readonly") {
+            let _ = credexp.com.Sys.ro_initialize(1)
+            // Reports success or an error code only: no names and no counts.
+            let windows = provide { credexp.native.CredApiLive } { try credexp.native.list_windows() }
+            let web = provide { credexp.native.VaultApiLive } { try credexp.native.list_web() }
+            credexp.ui.trace(match windows { .Ok(_) => "Native Windows enumeration succeeded; contents redacted.", .Err(e) => e.message() })
+            credexp.ui.trace(match web { .Ok(_) => "Native Web enumeration succeeded; contents redacted.", .Err(e) => e.message() })
+            return 0
+        }
+        try { start(demo)?; 0 } catch { f => { credexp.ui.fatal(f); 1 } }
     } }
 }
 
-fn start() needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+fn start(demo: Option<credexp.core.Demo>) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    // Per-monitor DPI awareness, which a manifest would otherwise declare.
     let _ = credexp.com.Sys.set_dpi_context(-4)
     credexp.com.check(credexp.com.Sys.ro_initialize(0))?
     credexp.com.start_runtime()?
-    let app = std.hot.box_new(credexp.ui.Proof { clicks: 0, text: 0, window: 0 })
-    let _ = std.hot.try_box_take<credexp.ui.Proof>(app)
+    let data: Option<u64> = match demo {
+        .Some(kind) => .Some(std.hot.box_new_shared(credexp.core.Synthetic.new(kind))),
+        .None => .None,
+    }
+    let app = std.hot.box_new(credexp.ui.App { model: credexp.core.Model { demo: demo.is_some() }, demo: data })
     let statics = credexp.com.factory("Microsoft.UI.Xaml.Application", credexp.abi.IID_ApplicationStatics)?
+    defer credexp.com.release(statics)
     let h = credexp.com.handler(app, credexp.ui.EVENT_START, credexp.abi.IID_ApplicationInitializationCallback)?
+    defer credexp.com.release(h)
     credexp.com.call1(statics, credexp.abi.ApplicationStatics_Start, h)?
 }
-

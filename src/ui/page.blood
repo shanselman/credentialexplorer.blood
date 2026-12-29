@@ -1,0 +1,358 @@
+/// The window's XAML, close to the original's MainPage.xaml and UserNameEditDialog.xaml.
+///
+/// It is parsed at run time by `XamlReader.Load`, so there is no XAML compiler, no `x:Bind` and no
+/// event attributes: the code finds elements by name, sets their properties and adds handlers.
+/// List rows bind to the keys of a WinRT `PropertySet`.
+namespace credexp.ui
+
+pub const PAGE: str = r#"
+<Page
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Page.Resources>
+        <Style x:Key="ComfortableRowStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="72" />
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="CompactRowStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="MinHeight" Value="56" />
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Page.Resources>
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="Compact">
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="0" /></VisualState.StateTriggers>
+                </VisualState>
+                <VisualState x:Name="Wide">
+                    <VisualState.StateTriggers><AdaptiveTrigger MinWindowWidth="1000" /></VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="DetailColumn.Width" Value="360" />
+                        <Setter Target="DetailRow.Height" Value="0" />
+                        <Setter Target="DetailPanel.(Grid.Row)" Value="0" />
+                        <Setter Target="DetailPanel.(Grid.Column)" Value="1" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <NavigationView x:Name="StoreNavigation"
+            AutomationProperties.AutomationId="StoreNavigation"
+            PaneDisplayMode="Top" IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+            IsPaneToggleButtonVisible="False">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="WindowsStore"
+                    AutomationProperties.AutomationId="WindowsStore" Tag="Windows">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="Permissions" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="WebStore" AutomationProperties.AutomationId="WebStore" Tag="Web">
+                    <NavigationViewItem.Icon><SymbolIcon Symbol="World" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+        </NavigationView>
+        <Grid Grid.Row="1" Padding="24,20,24,16" RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="StoreHeading" AutomationProperties.AutomationId="StoreHeading"
+                        Style="{StaticResource TitleTextBlockStyle}" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ScopeSummary" AutomationProperties.AutomationId="ScopeSummary" TextWrapping="Wrap" VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <HyperlinkButton x:Name="AboutStore" AutomationProperties.AutomationId="AboutStore" Grid.Column="1"
+                        Content="About this store" HorizontalAlignment="Left">
+                        <FlyoutBase.AttachedFlyout>
+                            <Flyout x:Name="AboutFlyout">
+                                <StackPanel MaxWidth="440" Spacing="12">
+                                    <TextBlock Text="About this store" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                    <TextBlock x:Name="ScopeText" AutomationProperties.AutomationId="ScopeText" TextWrapping="Wrap" />
+                                    <TextBlock Text="Counts measure returned entries, not capacity. App ownership is never inferred from names. Secrets are never revealed or exported."
+                                        TextWrapping="Wrap" />
+                                    <Button x:Name="CloseAboutStore" AutomationProperties.AutomationId="CloseAboutStore"
+                                        Content="Got it" HorizontalAlignment="Right" />
+                                </StackPanel>
+                            </Flyout>
+                        </FlyoutBase.AttachedFlyout>
+                        </HyperlinkButton>
+                    </Grid>
+                </StackPanel>
+                <CommandBar x:Name="ViewCommands" AutomationProperties.AutomationId="ViewCommands" Grid.Column="1"
+                    Background="{x:Null}" DefaultLabelPosition="Right" IsOpen="True"
+                    VerticalAlignment="Top">
+                    <AppBarButton x:Name="AppearanceOptions" AutomationProperties.AutomationId="AppearanceOptions"
+                        Icon="Setting" Label="View">
+                        <AppBarButton.Flyout>
+                            <Flyout x:Name="AppearanceFlyout">
+                                <StackPanel MinWidth="240" Spacing="16">
+                                    <TextBlock Text="Appearance" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                    <ComboBox x:Name="ThemePicker" AutomationProperties.AutomationId="ThemePicker"
+                                        AutomationProperties.Name="App theme" HorizontalAlignment="Stretch"
+                                        Header="Theme" SelectedIndex="0">
+                                        <x:String>System default</x:String>
+                                        <x:String>Light</x:String>
+                                        <x:String>Dark</x:String>
+                                    </ComboBox>
+                                    <ComboBox x:Name="DensityPicker" AutomationProperties.AutomationId="DensityPicker"
+                                        AutomationProperties.Name="Row density" HorizontalAlignment="Stretch"
+                                        Header="Row density" SelectedIndex="0">
+                                        <x:String>Comfortable</x:String>
+                                        <x:String>Compact</x:String>
+                                    </ComboBox>
+                                    <Button x:Name="CloseAppearance" AutomationProperties.AutomationId="CloseAppearance"
+                                        Content="Done" HorizontalAlignment="Right" />
+                                </StackPanel>
+                            </Flyout>
+                        </AppBarButton.Flyout>
+                    </AppBarButton>
+                </CommandBar>
+            </Grid>
+            <InfoBar Grid.Row="1" x:Name="StoreError" AutomationProperties.AutomationId="StoreError" IsClosable="False"
+                Severity="Error" Title="Unable to complete the store operation">
+                <TextBlock x:Name="ErrorText" AutomationProperties.AutomationId="ErrorText"
+                    Margin="0,0,0,12" TextWrapping="Wrap" />
+            </InfoBar>
+            <Grid Grid.Row="2" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="CredentialSearch" AutomationProperties.AutomationId="CredentialSearch"
+                    AutomationProperties.Name="Search credential metadata" VerticalAlignment="Center"
+                    PlaceholderText="Search target, username, or type" />
+                <ComboBox x:Name="CredentialSort" AutomationProperties.AutomationId="CredentialSort"
+                    AutomationProperties.Name="Sort credentials" Grid.Column="1"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectedIndex="0">
+                    <x:String>Target: A to Z</x:String>
+                    <x:String>Target: Z to A</x:String>
+                    <x:String>Username</x:String>
+                    <x:String>Type</x:String>
+                    <x:String>Recently modified</x:String>
+                </ComboBox>
+                <CommandBar x:Name="StoreCommands" AutomationProperties.AutomationId="StoreCommands" Grid.Column="2"
+                    Background="{x:Null}" DefaultLabelPosition="Right" IsOpen="True">
+                    <AppBarButton x:Name="RefreshCredentials" AutomationProperties.AutomationId="RefreshCredentials"
+                        Icon="Refresh" Label="Refresh" />
+                </CommandBar>
+            </Grid>
+            <Grid Grid.Row="3" ColumnSpacing="24" RowSpacing="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition x:Name="DetailRow" Height="280" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="DetailColumn" Width="0" />
+                </Grid.ColumnDefinitions>
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="CredentialCount" AutomationProperties.AutomationId="CredentialCount"
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <Border Grid.Row="1" Padding="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="{ThemeResource OverlayCornerRadius}">
+                        <Grid RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid Margin="16,8,16,0" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="32" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="132" />
+                                    <ColumnDefinition Width="132" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="Target / username" Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock Grid.Column="2" Text="Type" Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock Grid.Column="3" Text="Modified" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </Grid>
+                            <ListView x:Name="CredentialList" AutomationProperties.AutomationId="CredentialList"
+                                AutomationProperties.Name="Credential metadata" Grid.Row="1"
+                                SelectionMode="Single" ShowsScrollingPlaceholders="True">
+                                <ListView.ContextFlyout>
+                                    <MenuFlyout x:Name="RowContextMenu">
+                                        <MenuFlyoutItem x:Name="ContextEditUserName" AutomationProperties.AutomationId="ContextEditUserName"
+                                            Text="Edit username..." Icon="Edit" />
+                                        <MenuFlyoutItem x:Name="ContextRemoveCredential" AutomationProperties.AutomationId="ContextRemoveCredential"
+                                            Text="Remove entry..." Icon="Delete" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem x:Name="ContextRefresh" AutomationProperties.AutomationId="ContextRefresh"
+                                            Text="Refresh" Icon="Refresh" />
+                                    </MenuFlyout>
+                                </ListView.ContextFlyout>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Padding="4" ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="32" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="132" />
+                                                <ColumnDefinition Width="132" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="{Binding [Icon]}" />
+                                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding [Target]}" TextTrimming="CharacterEllipsis"
+                                                    ToolTipService.ToolTip="{Binding [Target]}"
+                                                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock Text="{Binding [User]}" TextTrimming="CharacterEllipsis"
+                                                    ToolTipService.ToolTip="{Binding [User]}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding [Type]}" VerticalAlignment="Center"
+                                                TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding [Type]}"
+                                                Style="{StaticResource CaptionTextBlockStyle}" />
+                                            <TextBlock Grid.Column="3" Text="{Binding [Date]}" VerticalAlignment="Center"
+                                                ToolTipService.ToolTip="{Binding [Modified]}"
+                                                Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock x:Name="EmptyState" AutomationProperties.AutomationId="EmptyState" Grid.Row="1"
+                                Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+                </Grid>
+                <Border x:Name="DetailPanel" Grid.Row="1" Padding="20"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    CornerRadius="{ThemeResource OverlayCornerRadius}">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Entry details" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Grid.Row="1" x:Name="DetailHint" Text="Select an entry to explore its metadata."
+                            TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <ScrollViewer x:Name="DetailScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <StackPanel Spacing="16">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Target / resource" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailTarget" AutomationProperties.AutomationId="DetailTarget" TextWrapping="Wrap"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Username" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailUserName" AutomationProperties.AutomationId="DetailUserName" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Type" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailType" AutomationProperties.AutomationId="DetailType" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Modified (local time)" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailModified" AutomationProperties.AutomationId="DetailModified" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Persistence" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailPersistence" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock x:Name="DetailEditNote" AutomationProperties.AutomationId="DetailEditNote" TextWrapping="Wrap"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                        <CommandBar x:Name="EntryCommands" AutomationProperties.AutomationId="EntryCommands" Grid.Row="2"
+                            Background="{x:Null}" DefaultLabelPosition="Right" IsOpen="True"
+                            HorizontalAlignment="Left">
+                            <AppBarButton x:Name="EditUserName" AutomationProperties.AutomationId="EditUserName"
+                                Icon="Edit" Label="Edit username" />
+                            <AppBarButton x:Name="RemoveCredential" AutomationProperties.AutomationId="RemoveCredential"
+                                Icon="Delete" Label="Remove" />
+                        </CommandBar>
+                    </Grid>
+                </Border>
+            </Grid>
+            <Grid Grid.Row="4" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ProgressRing x:Name="Busy" Width="20" Height="20" />
+                <TextBlock x:Name="StatusText" AutomationProperties.AutomationId="StatusText"
+                    AutomationProperties.LiveSetting="Polite" Grid.Column="1" TextWrapping="Wrap"
+                    Style="{StaticResource CaptionTextBlockStyle}" />
+            </Grid>
+        </Grid>
+    </Grid>
+</Page>"#
+
+pub const EDIT_DIALOG: str = r#"
+<ContentDialog
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    AutomationProperties.AutomationId="UserNameEditDialog"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    Title="Edit username"
+    PrimaryButtonText="Save username" CloseButtonText="Cancel"
+    DefaultButton="Close" IsPrimaryButtonEnabled="False">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Target (unchanged)" Style="{StaticResource CaptionTextBlockStyle}" />
+                <TextBlock x:Name="EditTarget" AutomationProperties.AutomationId="EditTarget" TextWrapping="Wrap"
+                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="EditType" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBox x:Name="EditUserNameInput" AutomationProperties.AutomationId="EditUserNameInput"
+                Header="Username" MaxLength="513" />
+            <TextBlock x:Name="EditValidationError" AutomationProperties.AutomationId="EditValidationError"
+                TextWrapping="Wrap" Visibility="Collapsed" />
+            <TextBlock Text="Only the username will change. The target, type, existing secret, and other native metadata are preserved. Windows will update the modification time."
+                TextWrapping="Wrap" />
+            <TextBlock x:Name="EditNote" TextWrapping="Wrap" />
+            <TextBlock x:Name="EditDemoNotice" AutomationProperties.AutomationId="EditDemoNotice"
+                Text="Synthetic demo: changes affect in-memory metadata only." TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
+"#
+
+pub const REMOVE_DIALOG: str = r#"
+<ContentDialog
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    AutomationProperties.AutomationId="RemovalConfirmation"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    Title="Remove this credential entry?"
+    PrimaryButtonText="Remove entry" CloseButtonText="Cancel" DefaultButton="Close">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12">
+            <TextBlock x:Name="RemoveEntry" TextWrapping="Wrap" />
+            <TextBlock Text="Only this entry will be removed. You may need to sign back into its owning app. There is no undo."
+                TextWrapping="Wrap" />
+            <TextBlock x:Name="RemoveDemoNotice" Text="Synthetic demo: only in-memory sample metadata can change." TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
+"#

@@ -1,0 +1,160 @@
+/// Native logic against fake Win32 and Credential Locker boundaries. Nothing here opens a real store.
+namespace credexp.native
+
+priv fn sample() -> credexp.core.Credential {
+    credexp.core.Credential { store: .Windows, target: "Example.Calendar/demo", user: "demo-user", kind: 1,
+        persistence: .Some(2), modified: .Some(134118288000000000) }
+}
+
+/// What the fake recorded, and what it should answer.
+@derive(Copy)
+struct FakeCred { read_error: u32 = 0, write_error: u32 = 0, stale: bool = false,
+    record: u64 = 0, reads: u64 = 0, writes: u64 = 0, frees: u64 = 0, flags: u32 = 0,
+    preserved: bool = false, alive: bool = false, user_ok: bool = false, asked_right: bool = false }
+
+/// One native record whose blob, comment, alias and attribute pointers are invalid addresses:
+/// following any of them would crash the test.
+priv layer FakeCredApi(state: u64): CredApi needs { std.Unsafe, credexp.com.Com } {
+    fn enumerate() -> (u64, u32) fails { Win32 } { fail Win32 { code: ERROR_NOT_FOUND } }
+    fn delete(target: str, kind: u32) fails { Win32 } { fail Win32 { code: 5 } }
+    fn read(target: str, kind: u32) -> u64 fails { Win32 } {
+        let s = std.hot.box_take<FakeCred>(state)
+        s.reads += 1
+        s.asked_right = target == "Example.Calendar/demo" && kind == 1
+        let code = s.read_error
+        if code == 0 {
+            s.record = credexp.com.Sys.alloc(80)
+            std.ffi.MutPtr.from_raw<CredentialRecord>(s.record).write(CredentialRecord {
+                flags: 4, kind: 1, target: credexp.com.alloc_wide(target), comment: 2, written: 134118288000000000,
+                blob_size: std.u32.MAX, blob: 1, persist: 2, attribute_count: 16, attributes: 4, alias: 3,
+                user: credexp.com.alloc_wide(if s.stale { "externally-changed-demo" } else { "demo-user" }),
+            })
+        }
+        let p = s.record
+        std.hot.box_put(state, s)
+        if code != 0 { fail Win32 { code } }
+        p
+    }
+    fn write(record: CredentialRecord, flags: u32) fails { Win32 } {
+        let s = std.hot.box_take<FakeCred>(state)
+        s.writes += 1
+        s.flags = flags
+        s.alive = s.record != 0
+        let was = record_at(s.record)
+        s.user_ok = read_wide_z(record.user) == "edited-native-demo"
+        was.user = record.user
+        was.blob = 0
+        was.blob_size = 0
+        s.preserved = was == record
+        let code = s.write_error
+        std.hot.box_put(state, s)
+        if code != 0 { fail Win32 { code } }
+    }
+    fn free(p: u64) {
+        let s = std.hot.box_take<FakeCred>(state)
+        assert p == s.record && p != 0
+        credexp.com.Sys.free(record_at(p).target)
+        credexp.com.Sys.free(record_at(p).user)
+        credexp.com.Sys.free(p)
+        s.record = 0
+        s.frees += 1
+        std.hot.box_put(state, s)
+    }
+}
+
+/// Renames the sample and returns the error code, or 0 for success.
+priv fn rename_code(user: str) -> u32 needs { std.Unsafe, credexp.com.Com, CredApi } {
+    try { rename_windows(sample(), user)?; 0 } catch { credexp.core.StoreError { code, operation, .. } => {
+        assert !operation.contains("Example")
+        code
+    } }
+}
+
+test "username edit preserves the secret and every other field" {
+    let state = std.hot.box_new(FakeCred {})
+    let code = provide { std.Unsafe } { provide { credexp.com.Com, FakeCredApi(state) } { rename_code("edited-native-demo") } }
+    let s = std.hot.box_into_inner<FakeCred>(state)
+    assert code == 0 && s.writes == 1 && s.flags == CRED_PRESERVE_CREDENTIAL_BLOB
+    assert s.preserved && s.alive && s.user_ok && s.asked_right && s.frees == 1
+}
+
+test "username edit refuses stale, missing and failed entries" {
+    let cases: Vec<(FakeCred, str, FakeCred, u32)> = [
+        (FakeCred { stale: true }, "edited-native-demo", FakeCred { reads: 1, frees: 1 }, 1306),
+        (FakeCred { read_error: 1168 }, "edited-native-demo", FakeCred { reads: 1 }, 1168),
+        (FakeCred { write_error: 8 }, "edited-native-demo", FakeCred { reads: 1, writes: 1, frees: 1 }, 8),
+        (FakeCred {}, "demo-user", FakeCred { reads: 1, frees: 1 }, 0),
+        (FakeCred {}, "bad\0name", FakeCred {}, 87),
+    ]
+    for c in cases {
+        let state = std.hot.box_new(c.0)
+        let code = provide { std.Unsafe } { provide { credexp.com.Com, FakeCredApi(state) } { rename_code(c.1) } }
+        let s = std.hot.box_into_inner<FakeCred>(state)
+        assert code == c.3
+        assert s.reads == c.2.reads && s.writes == c.2.writes && s.frees == c.2.frees
+    }
+}
+test "projection never follows secret pointers" {
+    provide { std.Unsafe } { provide { credexp.com.Com } {
+        assert std.mem.size_of<CredentialRecord>() == 80
+        let target = credexp.com.alloc_wide("Synthetic.Native/test")
+        let user = credexp.com.alloc_wide("native-demo")
+        let r = CredentialRecord { flags: 0, kind: 1, target, comment: 1, written: 0, blob_size: std.u32.MAX, blob: 1,
+            persist: 2, attribute_count: std.u32.MAX, attributes: 1, alias: 1, user }
+        let c = project(r)?
+        assert c.target == "Synthetic.Native/test" && c.user == "native-demo" && c.modified.is_none()
+        r.written = std.u64.MAX
+        match try project(r) {
+            .Ok(_) => std.test.fail_msg("invalid time accepted"),
+            .Err(e) => { assert e.code == ERROR_INVALID_DATA && !e.message().contains("Synthetic.Native") },
+        }
+        credexp.com.Sys.free(target)
+        credexp.com.Sys.free(user)
+    } }
+}
+
+// ── Credential Locker ───────────────────────────────────────────────────────────────────────
+
+@derive(Copy)
+struct FakeVault { copies: u64, removed: u64 = 0, removes: u64 = 0, live: i64 = 0, denied: bool = false }
+
+priv layer FakeVaultApi(state: u64): VaultApi {
+    fn open() -> u64 fails { credexp.com.Failed } {
+        std.hot.with_box_mut<FakeVault, ()>(state) { mut s => s.live += 1 }
+        7
+    }
+    fn all(vault: u64) -> Vec<VaultItem> fails { credexp.com.Failed } {
+        let s = std.hot.box_take<FakeVault>(state)
+        let items: Vec<VaultItem> = [VaultItem { object: 100, resource: "https://example.invalid", user: "other-demo" }]
+        for i in 0..s.copies { items.push(VaultItem { object: 101 + i, resource: "https://example.invalid", user: "web-demo" }) }
+        let denied = s.denied
+        if !denied { s.live += items.len().to_i64() }
+        std.hot.box_put(state, s)
+        if denied { fail credexp.com.Failed { code: 0x8007_0005 } }
+        items
+    }
+    fn remove(vault: u64, item: u64) fails { credexp.com.Failed } {
+        std.hot.with_box_mut<FakeVault, ()>(state) { mut s => s.removes += 1; s.removed = item }
+    }
+    fn release(object: u64) { std.hot.with_box_mut<FakeVault, ()>(state) { mut s => s.live -= 1 } }
+}
+
+priv fn remove_with(setup: FakeVault) -> (u32, FakeVault) {
+    let state = std.hot.box_new(setup)
+    let entry = credexp.core.Credential { store: .Web, target: "https://example.invalid", user: "web-demo" }
+    let code = provide { FakeVaultApi(state) } {
+        try { delete_web(entry)?; 0 } catch { credexp.core.StoreError { code, .. } => code }
+    }
+    (code, std.hot.box_into_inner<FakeVault>(state))
+}
+
+test "locker removal needs exactly one match and releases every object" {
+    let (one, a) = remove_with(FakeVault { copies: 1 })
+    assert one == 0 && a.removes == 1 && a.removed == 101 && a.live == 0
+    let (none, b) = remove_with(FakeVault { copies: 0 })
+    assert none == ERROR_NOT_FOUND && b.removes == 0 && b.live == 0
+    let (two, c) = remove_with(FakeVault { copies: 2 })
+    assert two == ERROR_INVALID_DATA && c.removes == 0 && c.live == 0
+    let (denied, d) = remove_with(FakeVault { copies: 1, denied: true })
+    assert denied == 0x8007_0005 && d.removes == 0 && d.live == 0
+}

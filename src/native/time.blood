@@ -1,0 +1,33 @@
+/// Local date and time text, in the user's own Windows format.
+namespace credexp.native
+
+@repr(C) @derive(Copy)
+pub struct SystemTime { a: u64, b: u64 }
+
+priv fn wide_text(units: [u16; 80], len: i32) -> str {
+    if len <= 1 { return "" }
+    std.utf16.utf16_to_utf8_lossy(units[0..len.to_u64() - 1])
+}
+
+/// The short date, plus the short time when `with_time` is set.
+pub fn local_time(filetime: u64, with_time: bool) -> str needs { credexp.com.Com } {
+    let utc = SystemTime { a: 0, b: 0 }
+    let local = SystemTime { a: 0, b: 0 }
+    let ticks = filetime
+    if credexp.com.Sys.file_to_system(mut ticks, mut utc) == 0 { return "" }
+    if credexp.com.Sys.system_to_local(0, utc, mut local) == 0 { return "" }
+    let buffer: [u16; 80] = [0u16; 80]
+    // DATE_SHORTDATE
+    let n = credexp.com.Sys.date_format(0, 1, local, 0, mut buffer, 80, 0)
+    let date = wide_text(buffer, n)
+    if !with_time { return date }
+    // TIME_NOSECONDS
+    let t = credexp.com.Sys.time_format(0, 2, local, 0, mut buffer, 80)
+    "$date ${wide_text(buffer, t)}"
+}
+
+pub fn now() -> u64 needs { credexp.com.Com } {
+    let t: u64 = 0
+    credexp.com.Sys.file_time_now(mut t)
+    t
+}

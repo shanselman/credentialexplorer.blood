@@ -196,8 +196,9 @@ pub const PAGE: str = r#"
                             </Grid>
                             <ListView x:Name="CredentialList" AutomationProperties.AutomationId="CredentialList"
                                 AutomationProperties.Name="Credential metadata" Grid.Row="1"
+                                ItemContainerStyle="{StaticResource ComfortableRowStyle}"
                                 SelectionMode="Single" ShowsScrollingPlaceholders="True">
-                                <ListView.ContextFlyout>
+                                <FlyoutBase.AttachedFlyout>
                                     <MenuFlyout x:Name="RowContextMenu">
                                         <MenuFlyoutItem x:Name="ContextEditUserName" AutomationProperties.AutomationId="ContextEditUserName"
                                             Text="Edit username..." Icon="Edit" />
@@ -207,7 +208,7 @@ pub const PAGE: str = r#"
                                         <MenuFlyoutItem x:Name="ContextRefresh" AutomationProperties.AutomationId="ContextRefresh"
                                             Text="Refresh" Icon="Refresh" />
                                     </MenuFlyout>
-                                </ListView.ContextFlyout>
+                                </FlyoutBase.AttachedFlyout>
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Padding="4" ColumnSpacing="12">

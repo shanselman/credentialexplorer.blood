@@ -19,6 +19,7 @@ test "search and sort" {
     let web = s.list(.Web)?
     assert win.len() == 163 && web.len() == 2
     assert query(win, " CALENDAR ", .TargetUp).len() == 1
+    assert query(win, "Example.", .TargetUp).len() == 3
     assert query(win, "sample-account", .User).len() == 1
     assert query(win, "domain password", .Type).len() == 1
     assert win[query(win, "", .TargetDown)[0]].target == "Synthetic.Service/159"

@@ -260,7 +260,7 @@ priv fn App.handle(mut a: App, app: u64, event: u64, args: u64) needs { std.Unsa
     } else if event == EVENT_DIALOG_CLOSED {
         a.close_dialog(args)?
     } else if event == EVENT_CONTEXT {
-        a.pick_context_row(args)?
+        return a.open_menu(args)?
     } else if event == EVENT_ABOUT {
         let link = find(root, "AboutStore")?
         defer credexp.com.release(link)
@@ -401,7 +401,7 @@ priv fn row_object(a: App, c: credexp.core.Credential) -> u64 needs { std.Unsafe
     errdefer credexp.com.release(row)
     let user = c.display_user()
     let kind = c.type_name()
-    // Segoe Fluent Icons: a globe or a contact card.
+    // Segoe Fluent Icons: a globe or a key.
     put_key(a, row, "Icon", if c.store == .Web { "\u{E774}" } else { "\u{E8D7}" })?
     put_key(a, row, "Target", c.target)?
     put_key(a, row, "User", user)?
@@ -445,14 +445,24 @@ priv fn label_row(args: u64) needs { std.Unsafe, credexp.com.Com } fails { crede
 
 // ── Context menu ────────────────────────────────────────────────────────────────────────────
 
-/// Selects the row under the pointer or focus. The list then opens its own ContextFlyout; away
-/// from any row the event is marked handled, so no menu opens.
-priv fn App.pick_context_row(mut a: App, args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
-    let items = read(a.root, "CredentialList", credexp.abi.ItemsControl_get_Items)?
+/// Selects the row under the pointer or focus, then opens the menu for it.
+///
+/// The menu is not the list's ContextFlyout: WinUI opens one of those itself and hides this event,
+/// so Shift+F10 would act on the selected row instead of the focused one.
+priv fn App.open_menu(mut a: App, args: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    credexp.com.call1(args, credexp.abi.ContextArgs_put_Handled, 1)?
+    let list = find(a.root, "CredentialList")?
+    defer credexp.com.release(list)
+    let collection = credexp.com.get(list, credexp.abi.ItemsControl_get_Items)?
+    defer credexp.com.release(collection)
+    let items = credexp.com.query(collection, credexp.abi.IID_ObjectVector)?
     defer credexp.com.release(items)
     let tree = credexp.com.factory("Microsoft.UI.Xaml.Media.VisualTreeHelper", credexp.abi.IID_VisualTreeStatics)?
     defer credexp.com.release(tree)
-    let at = credexp.com.get(args, credexp.abi.RoutedEventArgs_get_OriginalSource)?
+    let source = credexp.com.get(args, credexp.abi.RoutedEventArgs_get_OriginalSource)?
+    defer credexp.com.release(source)
+    let at = source
+    credexp.com.add_ref(at)
     let row: Option<u64> = .None
     while at != 0 && row.is_none() {
         row = row_of(items, at)
@@ -460,13 +470,39 @@ priv fn App.pick_context_row(mut a: App, args: u64) needs { std.Unsafe, credexp.
         credexp.com.release(at)
         at = next
     }
-    if row.is_none() || a.model.busy {
-        return credexp.com.call1(args, credexp.abi.ContextArgs_put_Handled, 1)?
-    }
+    if row.is_none() || a.model.busy { return }
     a.model.select_row(row)
-}
+    render(mut a)?
 
+    let menu = find(a.root, "RowContextMenu")?
+    defer credexp.com.release(menu)
+    let element = credexp.com.query(list, credexp.abi.IID_UIElement)?
+    defer credexp.com.release(element)
+    let point: u64 = 0
+    let has_point: u64 = 0
+    let request = credexp.com.query(args, credexp.abi.IID_ContextArgs)?
+    defer credexp.com.release(request)
+    credexp.com.check(credexp.com.Vtbl.out_pair(credexp.com.method(request, credexp.abi.ContextArgs_TryGetPosition.slot)?, request, element, mut point, mut has_point))?
+    if has_point == 0 {
+        // From the keyboard the source is the focused row itself.
+        let target = credexp.com.query(source, credexp.abi.IID_FrameworkElement)?
+        defer credexp.com.release(target)
+        return credexp.com.call1(menu, credexp.abi.FlyoutBase_ShowAt, target)?
+    }
+    // A Point is two f32 values, which Win64 passes as one 8-byte integer.
+    let position = credexp.com.get1(a.boxer, credexp.abi.PropertyValueStatics_CreatePoint, point)?
+    defer credexp.com.release(position)
+    let reference = credexp.com.query(position, credexp.abi.IID_PointReference)?
+    defer credexp.com.release(reference)
+    let options = credexp.com.compose("Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions", credexp.abi.FlyoutOptionsFactory_CreateInstance)?
+    defer credexp.com.release(options)
+    credexp.com.call1(options, credexp.abi.FlyoutOptions_put_Position, reference)?
+    let owner = credexp.com.query(list, credexp.abi.IID_DependencyObject)?
+    defer credexp.com.release(owner)
+    credexp.com.call2(menu, credexp.abi.FlyoutBase_ShowAtWithOptions, owner, options)?
+}
 /// The list position of the row that `element` shows, through its DataContext or its Content.
+/// `items` must be the list's `IVector` interface.
 priv fn row_of(items: u64, element: u64) -> Option<u64> needs { std.Unsafe, credexp.com.Com } {
     for m in [credexp.abi.FrameworkElement_get_DataContext, credexp.abi.ContentControl_get_Content] {
         // Most elements lack one of the two interfaces.

@@ -1,0 +1,19 @@
+namespace credexp.com
+
+test "QueryInterface follows COM's rules" {
+    provide { std.Unsafe } { provide { Com } {
+        let h = handler(0, 0, IID_IINSPECTABLE)?
+        let iid = Sys.alloc(16)
+        store(iid, IID_IUNKNOWN.lo)
+        store(iid + 8, IID_IUNKNOWN.hi)
+        let out = Sys.alloc(8)
+        assert handler_query(h, iid, 0) == E_POINTER
+        assert handler_query(h, iid, out) == S_OK && load(out) == h
+        store(iid, 1)
+        assert handler_query(h, iid, out) == E_NOINTERFACE && load(out) == 0
+        // Only the successful query added a reference.
+        assert handler_release(h) == 1 && handler_release(h) == 0
+        Sys.free(iid)
+        Sys.free(out)
+    } }
+}

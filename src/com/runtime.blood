@@ -12,6 +12,9 @@ priv fn kernel_proc(name: std.ffi.CStr) -> u64 needs { Com } fails { Failed } {
     p
 }
 
+/// Both dependency calls return strings that must go back to the process heap.
+priv fn heap_free(p: u64) needs { Com } { let _ = Sys.heap_free(Sys.process_heap(), 0, p) }
+
 pub fn start_runtime() needs { Com } fails { Failed } {
     let create = kernel_proc(c"TryCreatePackageDependency")?
     let add = kernel_proc(c"AddPackageDependency")?
@@ -20,7 +23,7 @@ pub fn start_runtime() needs { Com } fails { Failed } {
     let name: u64 = 0
     check(Vtbl.create_dependency(create, 0, wide(RUNTIME_FAMILY), RUNTIME_MIN, 0, 0, 0, 0, mut id))?
     let hr = Vtbl.add_dependency(add, id, 0, 0, mut context, mut name)
-    Sys.free(id)
+    heap_free(id)
     check(hr)?
-    Sys.free(name)
+    heap_free(name)
 }

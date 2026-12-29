@@ -51,6 +51,7 @@ pub fn handler(app: u64, event: u64, iid: Guid) -> u64 needs { std.Unsafe, Com }
 
 @c_fn("ce_handler_query")
 pub fn handler_query(this: u64, iid: u64, r: u64) -> i32 {
+    if r == 0 { return E_POINTER }
     provide { std.Unsafe } { provide { Com } {
         let want = read_guid(iid)
         if want == IID_IUNKNOWN || want == IID_IAGILE_OBJECT || want == read_guid(this + HANDLER_IID) {
@@ -135,6 +136,7 @@ pub fn create_application(app: u64) needs { std.Unsafe, Com } fails { Failed } {
 }
 
 priv fn app_find(cell: u64, iid: u64, r: u64) -> i32 needs { std.Unsafe, Com } {
+    if r == 0 { return E_POINTER }
     let want = read_guid(iid)
     if want == IID_IUNKNOWN || want == IID_IINSPECTABLE || want == credexp.abi.IID_ApplicationOverrides {
         let _ = count(cell, APP_LOCK, true)

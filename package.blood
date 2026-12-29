@@ -14,6 +14,8 @@ Package {
             "Windows*"
             "CoTaskMemAlloc"
             "CoTaskMemFree"
+            "GetProcessHeap"
+            "HeapFree"
             "GetModuleHandleW"
             "GetProcAddress"
             "GetLastError"

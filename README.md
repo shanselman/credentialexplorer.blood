@@ -38,10 +38,10 @@ What the experiment does show is that Blood can write a real WinUI 3 app today w
 | Windows and Credential Locker access | 266 | 194 |
 | Window code | 543 | 218 |
 | XAML | 351 | 403 |
-| COM layer, written by hand | 433 | 0 |
-| **Total written by hand** | **2,023** | **1,245** |
+| COM layer, written by hand | 439 | 0 |
+| **Total written by hand** | **2,029** | **1,245** |
 | COM bindings, generated | 149 | generated during the build |
-| Tests | 256 | 224 |
+| Tests | 273 | 224 |
 
 The binding generator is another 265 lines (202 of C#, 63 of input). It runs only during development.
 

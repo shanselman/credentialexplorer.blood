@@ -27,6 +27,7 @@ pub const IID_IAGILE_OBJECT: Guid = Guid { lo: 0x49E0_E9CC_94EA_2B94, hi: 0x905B
 pub const WindowNative_get_WindowHandle: Method = Method { iid: Guid { lo: 0x4CB6_BAE9_EECD_BF0E, hi: 0xBB57_CBE1_9895_8EA6 }, slot: 3 }
 pub const IID_IINSPECTABLE: Guid = Guid { lo: 0x4C6A_B12D_AF86_E2E0, hi: 0x901E_1065_AAD7_5A9C }
 pub const E_NOINTERFACE: i32 = -2147467262
+pub const E_POINTER: i32 = -2147467261
 pub const S_OK: i32 = 0
 
 pub shareable extern service Vtbl {
@@ -55,6 +56,8 @@ pub shareable extern service Sys {
     fn string_buffer(s: u64, mut len: u32) -> u64 = "WindowsGetStringRawBuffer"
     fn alloc(bytes: u64) -> u64 = "CoTaskMemAlloc"
     fn free(p: u64) = "CoTaskMemFree"
+    fn process_heap() -> u64 = "GetProcessHeap"
+    fn heap_free(heap: u64, flags: u32, p: u64) -> i32 = "HeapFree"
     fn module_handle(@ptr name: [u16]) -> u64 = "GetModuleHandleW"
     fn proc_address(module: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
     fn last_error() -> u32 = "GetLastError"

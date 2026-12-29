@@ -67,6 +67,10 @@ The original's own UI test script, unchanged, gives the same result for both app
 
 *The C# original in the same state.*
 
+![The Blood app's Web / Credential Locker tab with two synthetic entries](docs/images/blood-web.png)
+
+*The Credential Locker tab in Blood, which uses the WinRT `PasswordVault` class outside demo mode.*
+
 **One bug fixed along the way.** In the original, pressing Shift+F10 on a row that has focus but isn't selected opens a menu for the *selected* row. The dialogs name the entry they will change, so it's hard to miss, but it's the wrong entry. This port opens the menu for the focused row.
 
 **Not verified:** right-clicking with a real mouse. The code behind it was tested with a forced position, and the keyboard menu was tested fully.
@@ -96,6 +100,8 @@ These rules carry over from the original:
 - **Username edits keep the existing secret.** They use `CRED_PRESERVE_CREDENTIAL_BLOB` and are refused if the entry changed since you saw it.
 - **Removal is one entry at a time,** and Cancel is the default.
 - **Demo mode never opens a real store.** It uses in-memory data instead.
+
+![The username dialog, which explains that the secret is kept and defaults to Cancel](docs/images/blood-edit.png)
 
 Tests write and delete only through fakes. Editing and removing a *real* credential from this version has never been tried, by design. Reading both real stores was checked once, reporting only success.
 

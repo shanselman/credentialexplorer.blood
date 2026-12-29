@@ -1,12 +1,12 @@
 # What this port taught us about Blood on Windows
 
-Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Nothing here has been reported to the Blood project. Blood's issues and their comments were searched on 2026-12-29. Every problem below turned out to be known already.
+Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Issues were last read on 2026-12-29. The problems in Blood itself were all known already, and [section 4](#4-what-we-shared-with-the-blood-project) lists what we added to them.
 
 The short version:
 
-- **Blood can already do COM, WinRT and WinUI with no C files.** The technique isn't in its guides, and no issue or comment mentions WinUI or WinRT. COM does come up: in Blood's own C files, and in #5384 below.
+- **Blood can already do COM, WinRT and WinUI with no C files.** The technique isn't in Blood's own guides, so [winui.blood](https://github.com/shanselman/winui.blood) explains it.
 - **The most useful fix for Windows users is already filed:** programs don't start on a clean PC. A proposed fix exists, and it works for this app.
-- **A reusable WinUI library is realistic but not ready.** The generator needs typed wrappers first.
+- **Untyped COM calls are the main risk.** Both of our run-time bugs below came from them, and typed wrappers would have caught both.
 
 ## 1. Problems
 
@@ -58,7 +58,7 @@ The package needs `ffi: Ffi { symbols: ["@indirect"] }`.
 [check] rejected service_wiring: cannot provide layer `probe.Real` in a non-entry function without holding its service: declare `needs { probe.S }` on this function (naming the service, not the layer `probe.Real`), or wire `provide { probe.Real }` at `main` / `test` (probe.h)
 ```
 
-Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) already explains the cause (Blood counts `@indirect` calls as `std.Unsafe`) and asks for the message to name the call. Our example differs in one way: `h` already holds `std.Unsafe`, and is still refused. **Workaround:** provide the layer in `main`, a test, or a `@c_fn`.
+Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) already explains the cause (Blood counts `@indirect` calls as `std.Unsafe`) and asks for the message to name the call. Our example differs in one way: `h` already holds `std.Unsafe`, and is still refused. **Workaround:** provide the layer in `main`, a test or a `@c_fn`, inside `provide { std.Unsafe }`.
 
 ### No atomics on memory Blood doesn't own — confirmed, known
 
@@ -119,37 +119,28 @@ All were confirmed on 0.0.26. `blood guide ffi` doesn't mention items 1 and 3. I
 
 7. **XAML can bind to a `PropertySet` by key,** as in `{Binding [Target]}`. That avoids writing a data object for list rows.
 
-## 3. What could be reused
+## 3. Reusing this code
 
-| Part | Ready to share? | What a second app would need |
-|---|---|---|
-| `runtime.blood`: starts the Windows App Runtime | Nearly | A choice of runtime version, and a fallback for Windows 10 |
-| `com.blood`: GUIDs, strings, activation, calls | Partly | Move out the `Cred*`, date and time functions; add more call shapes (32-bit floats, larger structs) |
-| `objects.blood`: event handlers | Partly | It calls `credexp.ui.on_event` by name. Blood can't store a capturing closure, so a library needs another way to reach the app |
-| `objects.blood`: `Application` subclass | Partly | The same, for `credexp.ui.on_launched` |
-| `tools/winmd.cs`: metadata reader | As a starting point | See below |
+**For a new app, use [winui.blood](https://github.com/shanselman/winui.blood) instead of copying from here.** It has a typed library for COM, WinRT and WinUI, a generator that writes those types from Windows' metadata, samples and a guide.
 
-### The generator
+This app hasn't moved to it. Its own layer in `src/com` came first and has limits that the library was written to avoid:
 
-The gaps listed in the request are all correct:
+- The generator, `tools/winmd.cs`, writes only interface IDs and method numbers. Nothing stops you calling a method on the wrong object.
+- It doesn't write enum values, so those are typed in by hand.
+- Its NuGet and Windows SDK paths are fixed, and it always writes into this app's `credexp` namespaces.
+- It treats every enum as `i4` when working out a generic interface's ID. `[Flags]` enums are `u4`, so an ID based on one would be wrong. This app uses none.
+- `objects.blood` calls this app's event code by name, and `com.blood` includes its credential and date functions.
 
-- NuGet and Windows SDK paths are fixed.
-- Output always goes into the `credexp` namespaces.
-- It writes only interface IDs and method numbers, with no typed wrappers.
-- `Point` is the only struct it can use when working out a generic interface's ID.
-- It treats every enum as `i4`. `[Flags]` enums are `u4`, so an ID computed from one would be wrong. This app uses none.
+The Win32 side is being covered separately: the author of [#5384, "Support C layout features needed for a win32metadata projection"](https://github.com/anomalyco/blood/issues/5384) is generating Blood bindings from Microsoft's `win32metadata`.
 
-Three more:
+## 4. What we shared with the Blood project
 
-- It doesn't write enum values, although `dump` can now print them. That would have prevented the title bar bug.
-- It lists only a small set of basic types, so generics over types such as `Int64` or `Guid` fail.
-- Nothing checks its output except one known ID (`IVector<Object>`) and the app working.
+Each of these was already an open issue, so the results went there as comments:
 
-### Suggested order
-
-1. **Add our results to #1470.** The ARM64 run, the DLL test and the C++ library trade-off are all things its commenters listed as untested. The project doesn't take outside pull requests, so test results are the way to help.
-2. **Offer a short guide on COM from Blood,** using `@c_symbol`, `@c_fn` and `std.hot`. It also answers part of #347.
-3. **Don't file new issues for the rest.** Each is already open. The most we could add is our `@indirect` example on #2383.
-4. **Then consider a library, after talking to the author of [#5384](https://github.com/anomalyco/blood/issues/5384).** They're generating Blood bindings for all of Win32 and COM from Microsoft's `win32metadata`. WinRT and WinUI use separate metadata, so the two could fit together. Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.
-
-Scott decides whether any of this gets published.
+| Issue | What we added |
+|---|---|
+| [#1470, "Windows: programs need VCRUNTIME140.dll, which Windows does not come with"](https://github.com/anomalyco/blood/issues/1470) | [Results](https://github.com/anomalyco/blood/issues/1470#issuecomment-8191347530) for the proposed fix: a clean PC, ARM64, DLLs and C++ libraries |
+| [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) | [A workaround and a smaller example](https://github.com/anomalyco/blood/issues/2383#issuecomment-8191348038) |
+| [#4157, "Atomic loads and stores through `std.ffi.Ptr`, for memory mapped with `mmap`"](https://github.com/anomalyco/blood/issues/4157) | [COM reference counts](https://github.com/anomalyco/blood/issues/4157#issuecomment-8191348697) as another use |
+| [#347, "Support zero-C runtime-loaded C-plugin / GDExtension bindings"](https://github.com/anomalyco/blood/issues/347) | [What works today](https://github.com/anomalyco/blood/issues/347#issuecomment-8191372289) in an ordinary Windows program |
+| [#3764, "Let the root approve `std.Unsafe` for a fetched package, and let a package keep it out of its public API"](https://github.com/anomalyco/blood/issues/3764) | [Why a COM library can't be a package yet](https://github.com/anomalyco/blood/issues/3764#issuecomment-8191371803), from work on winui.blood |

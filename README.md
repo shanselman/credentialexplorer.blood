@@ -2,7 +2,9 @@
 
 An experimental port of [Credential Explorer](https://github.com/shanselman/CredentialExplorer) from C# and WinUI 3 to [Blood](https://github.com/anomalyco/blood), built to compare the two.
 
-Blood is pre-alpha. This is an experiment, not a replacement for Credential Explorer.
+Blood is pre-alpha. This is an experiment, not a replacement for Credential Explorer. To manage your credentials, use the original.
+
+**Want to write your own Windows app in Blood?** Start from [winui.blood](https://github.com/shanselman/winui.blood), which has samples, a guide and a typed library. It grew out of this port. This app still uses its own earlier COM layer, which is harder to use safely.
 
 ![The Blood app in dark mode, showing a synthetic list of 163 Windows credentials and the details of one](docs/images/blood-dark.png)
 
@@ -58,6 +60,7 @@ The binding generator is another 265 lines (202 of C#, 63 of input). It runs onl
 
 - Startup and memory: Windows Sandbox on an Intel Core i9-13900K with an RTX 5090, using demo mode in both apps. 15 rounds in random order, after one warm-up round. "Usable" means the 163-entry count can be read through UI Automation. Virtualized results will differ from a normal desktop.
 - Builds: the same PC outside the sandbox, with packages already downloaded. Each clean Blood build started with an empty compiler cache.
+- The C# app was measured at commit [`3d6116d`](https://github.com/shanselman/CredentialExplorer/commit/3d6116d), before v0.1.1.
 - Versions: Blood 0.0.26, .NET 10, Windows App SDK 2.5.1 for C#, Windows App Runtime 2.7.2 for both.
 - "C#, needs .NET installed" is an unpackaged ReadyToRun build. "As shipped" uses the original release script's settings; its size is the real MSIX, and its speed comes from an unpackaged build with the same settings.
 - Sizes: 1 MB is 1,000,000 bytes for downloads and files. Memory uses 1,048,576. The installer is [version 2.7 for x64](https://aka.ms/windowsappsdk/2.7/latest/windowsappruntimeinstall-x64.exe), checked on 2026-12-29.
@@ -75,7 +78,7 @@ The original's own UI test script, unchanged, gives the same result for both app
 
 *The Credential Locker tab in Blood, which uses the WinRT `PasswordVault` class outside demo mode.*
 
-**One bug fixed along the way.** In the original, pressing Shift+F10 on a row that has focus but isn't selected opens a menu for the *selected* row. The dialogs name the entry they will change, so it's hard to miss, but it's the wrong entry. This port opens the menu for the focused row.
+**One bug found along the way.** In the version we compared, pressing Shift+F10 on a row that had focus but wasn't selected opened the menu for the *selected* row. This port opens it for the focused row. The C# app does too, as of [v0.1.1](https://github.com/shanselman/CredentialExplorer/releases/tag/v0.1.1).
 
 **Not verified:** right-clicking with a real mouse. The code behind it was tested with a forced position, and the keyboard menu was tested fully.
 
@@ -87,7 +90,7 @@ The original's own UI test script, unchanged, gives the same result for both app
 
 ## What was harder in Blood
 
-- **No WinRT or COM support.** Interface IDs, method numbers, event handlers and the `Application` subclass are all built by hand in `src/com`.
+- **No WinRT or COM support.** Interface IDs, method numbers, event handlers and the `Application` subclass are all built by hand in `src/com`. [winui.blood](https://github.com/shanselman/winui.blood) now does most of this for new apps.
 - **Nothing checks COM calls.** Calling a method on the wrong interface compiled without complaint and crashed the app.
 - **Guessed values go unnoticed.** A wrong number for the title bar theme gave a light title bar in dark mode. Only comparing screenshots caught it.
 - **Finished programs need a file Windows doesn't include.** On a clean PC the exe won't start without `VCRUNTIME140.dll`, so `scripts/publish.ps1` puts a copy beside it. This is a known Blood issue: [#1470, "Windows: programs need VCRUNTIME140.dll, which Windows does not come with"](https://github.com/anomalyco/blood/issues/1470).
@@ -111,9 +114,21 @@ Tests write and delete only through fakes. Editing and removing a *real* credent
 
 ## Build and run
 
-You need Windows 11, Blood 0.0.26, Visual Studio with the C++ tools and Clang, and [Windows App Runtime 2.5.1 or newer](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads).
+> [!WARNING]
+> **Without `--demo`, the app opens your real credentials.** It shows their names and usernames, never passwords, and its Edit and Remove buttons work on them. Use `--demo` to try it out, and always for screenshots or screen sharing.
+
+You need:
+
+- Windows 11
+- [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
+- Visual Studio with the C++ tools and Clang
+- [Windows App Runtime 2.5.1 or newer](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads)
+- PowerShell 7, for the scripts
 
 ```powershell
+git clone https://github.com/shanselman/credentialexplorer.blood
+cd credentialexplorer.blood
+blood check
 blood test
 .\scripts\publish.ps1
 .\publish\CredentialExplorer.exe --demo
@@ -121,7 +136,7 @@ blood test
 
 | Option | What it does |
 |---|---|
-| none | Shows your real credentials' names and usernames, never secrets |
+| none | **Opens your real credentials.** See the warning above |
 | `--demo` | 163 Windows and 2 Credential Locker sample entries |
 | `--demo-empty`, `--demo-failure` | An empty store, or one that can't be read |
 | `--native-readonly` | Reads both real stores and prints only success or an error code (redirect stderr to see it) |
@@ -136,3 +151,7 @@ blood test
 | `src/ui` | XAML and the window |
 | `tools` | Reads Windows metadata to generate `src/com/abi.blood` |
 | `scripts` | Publishing and measurement |
+
+## License
+
+[MIT](LICENSE)

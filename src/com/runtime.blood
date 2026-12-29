@@ -1,0 +1,27 @@
+/// Starts the Windows App Runtime for an unpackaged exe with Windows' own dynamic dependency API
+/// (Windows 11), so the app ships no bootstrap DLL.
+namespace credexp.com
+
+pub const RUNTIME_FAMILY: str = "Microsoft.WindowsAppRuntime.2_8wekyb3d8bbwe"
+/// 2.5.1.0 as four 16-bit parts: the version the original app references.
+priv const RUNTIME_MIN: u64 = 0x0002_0005_0001_0000
+
+priv fn kernel_proc(name: std.ffi.CStr) -> u64 needs { Com } fails { Failed } {
+    let p = Sys.proc_address(Sys.module_handle(wide("kernelbase.dll")), name)
+    if p == 0 { fail Failed { code: Sys.last_error(), win32: true } }
+    p
+}
+
+pub fn start_runtime() needs { Com } fails { Failed } {
+    let create = kernel_proc(c"TryCreatePackageDependency")?
+    let add = kernel_proc(c"AddPackageDependency")?
+    let id: u64 = 0
+    let context: u64 = 0
+    let name: u64 = 0
+    check(Vtbl.create_dependency(create, 0, wide(RUNTIME_FAMILY), RUNTIME_MIN, 0, 0, 0, 0, mut id))?
+    let hr = Vtbl.add_dependency(add, id, 0, 0, mut context, mut name)
+    Sys.free(id)
+    check(hr)?
+    Sys.free(name)
+}
+

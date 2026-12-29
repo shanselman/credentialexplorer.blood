@@ -1,0 +1,18 @@
+# Interfaces the app calls. "Alias = Type : Members" becomes IID_Alias and Alias_Member in src/com/abi.blood.
+# Regenerate: dotnet run tools/winmd.cs -- gen tools/bindings.txt src/com/abi.blood
+ApplicationStatics = Microsoft.UI.Xaml.IApplicationStatics : get_Current Start
+ApplicationFactory = Microsoft.UI.Xaml.IApplicationFactory : CreateInstance
+Application = Microsoft.UI.Xaml.IApplication : get_Resources Exit
+ApplicationOverrides = Microsoft.UI.Xaml.IApplicationOverrides
+ApplicationInitializationCallback = Microsoft.UI.Xaml.ApplicationInitializationCallback
+XamlMetadataProvider = Microsoft.UI.Xaml.Markup.IXamlMetadataProvider
+XamlReaderStatics = Microsoft.UI.Xaml.Markup.IXamlReaderStatics : Load
+ResourceDictionary = Microsoft.UI.Xaml.IResourceDictionary : get_MergedDictionaries
+DictionaryVector = Windows.Foundation.Collections.IVector`1<Microsoft.UI.Xaml.ResourceDictionary> : Append
+WindowFactory = Microsoft.UI.Xaml.IWindowFactory : CreateInstance
+Window = Microsoft.UI.Xaml.IWindow : put_Content put_Title Activate Close
+FrameworkElement = Microsoft.UI.Xaml.IFrameworkElement : FindName
+ButtonBase = Microsoft.UI.Xaml.Controls.Primitives.IButtonBase : add_Click
+RoutedEventHandler = Microsoft.UI.Xaml.RoutedEventHandler
+TextBlock = Microsoft.UI.Xaml.Controls.ITextBlock : put_Text get_Text
+UIElement = Microsoft.UI.Xaml.IUIElement

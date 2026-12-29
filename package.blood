@@ -1,0 +1,30 @@
+/// Credential Explorer in Blood: real WinUI 3, WinRT and COM with no C sources.
+Package {
+    name: "credexp"
+    version: "0.1.0"
+    src: "src"
+    entry: "credexp.main"
+    toolchain: "0.0.26"
+    ffi: Ffi {
+        symbols: [
+            "@indirect"
+            "ce_*"
+            "Ro*"
+            "Windows*"
+            "CoTaskMemAlloc"
+            "CoTaskMemFree"
+            "GetModuleHandleW"
+            "GetProcAddress"
+            "GetLastError"
+            "SetLastError"
+            "GetStdHandle"
+            "WriteFile"
+            "SetProcessDpiAwarenessContext"
+            "Cred*"
+        ]
+        windows: Link {
+            libs: ["runtimeobject", "ole32", "advapi32", "user32"]
+        }
+    }
+}
+

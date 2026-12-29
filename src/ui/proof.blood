@@ -1,0 +1,65 @@
+namespace credexp.ui
+
+pub const EVENT_START: u64 = 1
+pub const EVENT_CLICK: u64 = 2
+
+pub struct Proof { clicks: u64, text: u64, window: u64 }
+
+/// `std.sys.Stdio` has no layer a C callback may provide, so the trace writes to stderr itself.
+priv fn trace(s: str) needs { credexp.com.Com } {
+    let line = "$s\n"
+    let written: u32 = 0
+    let _ = credexp.com.Sys.write_file(credexp.com.Sys.std_handle(-12), std.bytes.of_str(line), line.len().to_u32(), mut written, 0)
+}
+
+pub fn on_event(app: u64, event: u64, sender: u64, args: u64) needs { std.Unsafe, credexp.com.Com } {
+    try {
+        if event == EVENT_START {
+            trace("Application.Start callback")
+            credexp.com.create_application(app)?
+        } else if event == EVENT_CLICK {
+            let .Some(p) = std.hot.try_box_take<Proof>(app) else { return }
+            p.clicks += 1
+            let text = p.text
+            let n = p.clicks
+            let _ = std.hot.try_box_put(app, move p)
+            trace("Click event $n received in Blood")
+            credexp.com.put_text(text, credexp.abi.TextBlock_put_Text, "Blood handled $n clicks")?
+        }
+    } catch { credexp.com.Failed { code, .. } => trace("event $event failed: $code") }
+}
+
+priv const PAGE: str = r#"<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Spacing="16" Padding="32">
+  <TextBlock x:Name="Text" AutomationProperties.AutomationId="Text" Text="Real WinUI 3 from Blood" Style="{StaticResource TitleTextBlockStyle}"/>
+  <Button x:Name="Go" AutomationProperties.AutomationId="Go" Content="Click me" Style="{StaticResource AccentButtonStyle}"/>
+  <InfoBar IsOpen="True" Severity="Success" Title="InfoBar" Message="A WinUI-only control, loaded through IXamlMetadataProvider"/>
+</StackPanel>"#
+
+pub fn on_launched(app: u64) needs { std.Unsafe, credexp.com.Com } {
+    trace("OnLaunched")
+    try { launch(app)? } catch { credexp.com.Failed { code, .. } => trace("launch failed: $code") }
+}
+
+priv fn launch(app: u64) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {
+    trace("resources")
+    credexp.com.load_controls()?
+    trace("window")
+    let window = credexp.com.compose("Microsoft.UI.Xaml.Window", credexp.abi.WindowFactory_CreateInstance)?
+    credexp.com.put_text(window, credexp.abi.Window_put_Title, "Blood WinUI proof")?
+    let reader = credexp.com.factory("Microsoft.UI.Xaml.Markup.XamlReader", credexp.abi.IID_XamlReaderStatics)?
+    trace("xaml")
+    let root = credexp.com.get_named(reader, credexp.abi.XamlReaderStatics_Load, PAGE)?
+    let element = credexp.com.query(root, credexp.abi.IID_UIElement)?
+    credexp.com.call1(window, credexp.abi.Window_put_Content, element)?
+    let text = credexp.com.get_named(root, credexp.abi.FrameworkElement_FindName, "Text")?
+    let button = credexp.com.get_named(root, credexp.abi.FrameworkElement_FindName, "Go")?
+    let h = credexp.com.handler(app, EVENT_CLICK, credexp.abi.IID_RoutedEventHandler)?
+    let _ = credexp.com.get1(button, credexp.abi.ButtonBase_add_Click, h)?
+    credexp.com.release(h)
+    let _ = std.hot.try_box_put(app, Proof { clicks: 0, text, window })
+    trace("activate")
+    credexp.com.call(window, credexp.abi.Window_Activate)?
+    trace("window active")
+}
+
+

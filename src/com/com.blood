@@ -1,0 +1,233 @@
+/// COM and WinRT from Blood: GUIDs, HSTRINGs, activation factories and vtable calls.
+///
+/// A COM object is a `u64` address whose first word points at a table of function addresses.
+/// `Vtbl` calls through such an address; the shapes below cover every signature the app uses,
+/// because Win64 passes pointers, handles, enums and booleans in the same integer registers.
+namespace credexp.com
+
+/// A Windows GUID as two little-endian words, the 16 bytes COM expects.
+@repr(C) @derive(Copy, Eq)
+pub struct Guid { lo: u64, hi: u64 }
+
+/// One WinRT method: the interface that declares it and its vtable slot.
+@derive(Copy)
+pub struct Method { iid: Guid, slot: u64 }
+
+/// A failed HRESULT, or a Win32 error code when `win32` is set. Never carries credential text.
+@derive(Copy, Eq, Show)
+pub struct Failed { code: u32, win32: bool = false }
+
+pub const IID_IUNKNOWN: Guid = Guid { lo: 0x0000_0000_0000_0000, hi: 0x4600_0000_0000_00C0 }
+pub const IID_IINSPECTABLE: Guid = Guid { lo: 0x4C6A_B12D_AF86_E2E0, hi: 0x901E_1065_AAD7_5A9C }
+pub const E_NOINTERFACE: i32 = -2147467262
+pub const S_OK: i32 = 0
+
+pub shareable extern service Vtbl {
+    @indirect fn c0(fp: u64, this: u64) -> i32
+    @indirect fn c1(fp: u64, this: u64, a: u64) -> i32
+    @indirect fn c2(fp: u64, this: u64, a: u64, b: u64) -> i32
+    @indirect fn c3(fp: u64, this: u64, a: u64, b: u64, c: u64) -> i32
+    @indirect fn f1(fp: u64, this: u64, a: f64) -> i32
+    @indirect fn out(fp: u64, this: u64, mut r: u64) -> i32
+    @indirect fn out1(fp: u64, this: u64, a: u64, mut r: u64) -> i32
+    @indirect fn out2(fp: u64, this: u64, a: u64, b: u64, mut r: u64) -> i32
+    @indirect fn out_pair(fp: u64, this: u64, a: u64, mut r: u64, mut s: u64) -> i32
+    @indirect fn query(fp: u64, this: u64, iid: Guid, mut r: u64) -> i32
+    @indirect fn create_dependency(fp: u64, user: u64, @ptr family: [u16], min_version: u64, arch: i32, lifetime: i32, artifact: u64, options: i32, mut id: u64) -> i32
+    @indirect fn add_dependency(fp: u64, id: u64, rank: i32, options: i32, mut context: u64, mut full_name: u64) -> i32
+}
+
+pub shareable extern service Sys {
+    fn ro_initialize(kind: i32) -> i32 = "RoInitialize"
+    fn ro_factory(name: u64, iid: Guid, mut r: u64) -> i32 = "RoGetActivationFactory"
+    fn ro_activate(name: u64, mut r: u64) -> i32 = "RoActivateInstance"
+    fn string_create(@ptr units: [u16], len: u32, mut r: u64) -> i32 = "WindowsCreateString"
+    fn string_delete(s: u64) -> i32 = "WindowsDeleteString"
+    fn string_buffer(s: u64, mut len: u32) -> u64 = "WindowsGetStringRawBuffer"
+    fn alloc(bytes: u64) -> u64 = "CoTaskMemAlloc"
+    fn free(p: u64) = "CoTaskMemFree"
+    fn module_handle(@ptr name: [u16]) -> u64 = "GetModuleHandleW"
+    fn proc_address(module: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    fn last_error() -> u32 = "GetLastError"
+    fn set_last_error(code: u32) = "SetLastError"
+    fn set_dpi_context(context: i64) -> i32 = "SetProcessDpiAwarenessContext"
+    fn std_handle(kind: i32) -> u64 = "GetStdHandle"
+    fn write_file(file: u64, @ptr bytes: [u8], len: u32, mut written: u32, overlapped: u64) -> i32 = "WriteFile"
+
+    // Addresses of the C-callable functions in objects.blood.
+    @c_symbol("ce_handler_query") fn handler_query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_handler_add_ref") fn handler_add_ref() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_handler_release") fn handler_release() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_handler_invoke") fn handler_invoke() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_app_query") fn app_query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_app_add_ref") fn app_add_ref() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_app_release") fn app_release() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_app_get_iids") fn app_get_iids() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_app_class_name") fn app_class_name() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("ce_app_trust") fn app_trust() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("ce_app_launched") fn app_launched() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    @c_symbol("ce_meta_query") fn meta_query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_meta_add_ref") fn meta_add_ref() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_meta_release") fn meta_release() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("ce_meta_type") fn meta_type() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_meta_type_by_name") fn meta_type_by_name() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("ce_meta_xmlns") fn meta_xmlns() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+}
+
+pub bundle Com = { Vtbl, Sys }
+
+pub fn check(hr: i32) fails { Failed } {
+    if hr < 0 { fail Failed { code: hr.to_u32() } }
+}
+
+pub fn load(addr: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(addr).read() }
+pub fn store(addr: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(addr).write(v) }
+
+/// The address of method `slot` of COM object `obj`.
+pub fn method(obj: u64, slot: u64) -> u64 needs { std.Unsafe } fails { Failed } {
+    if obj == 0 { fail Failed { code: 0x8000_4003 } }
+    load(load(obj) + slot * 8)
+}
+
+pub fn release(obj: u64) needs { std.Unsafe, Com } {
+    if obj != 0 { let _ = Vtbl.c0(load(load(obj) + 16), obj) }
+}
+pub fn add_ref(obj: u64) needs { std.Unsafe, Com } {
+    if obj != 0 { let _ = Vtbl.c0(load(load(obj) + 8), obj) }
+}
+
+/// QueryInterface. The caller releases the result.
+pub fn query(obj: u64, iid: Guid) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let r: u64 = 0
+    check(Vtbl.query(method(obj, 0)?, obj, iid, mut r))?
+    r
+}
+
+/// UTF-16 with a terminating zero, for `LPCWSTR` parameters.
+pub fn wide(s: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(s)
+    units.push(0)
+    units
+}
+
+/// A new HSTRING. The caller deletes it.
+pub fn hstring(s: str) -> u64 needs { Com } fails { Failed } {
+    let units = wide(s)
+    let r: u64 = 0
+    check(Sys.string_create(units, (units.len() - 1).to_u32(), mut r))?
+    r
+}
+
+/// Copies an HSTRING's text and deletes the HSTRING.
+pub fn take_string(h: u64) -> str needs { std.Unsafe, Com } {
+    let len: u32 = 0
+    let p = Sys.string_buffer(h, mut len)
+    let s = read_wide(p, len.to_u64())
+    let _ = Sys.string_delete(h)
+    s
+}
+
+pub fn read_wide(p: u64, len: u64) -> str needs { std.Unsafe } {
+    let units: Vec<u16> = Vec.with_capacity(len)
+    let src = std.ffi.Ptr.from_raw<u16>(p)
+    for i in 0..len { units.push(src.read_at(i)) }
+    std.utf16.utf16_to_utf8_lossy(units)
+}
+
+pub fn factory(class: str, iid: Guid) -> u64 needs { Com } fails { Failed } {
+    let name = hstring(class)?
+    let r: u64 = 0
+    let hr = Sys.ro_factory(name, iid, mut r)
+    let _ = Sys.string_delete(name)
+    check(hr)?
+    r
+}
+
+/// Activates `class` and returns its `iid` interface.
+pub fn activate(class: str, iid: Guid) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let name = hstring(class)?
+    let r: u64 = 0
+    let hr = Sys.ro_activate(name, mut r)
+    let _ = Sys.string_delete(name)
+    check(hr)?
+    defer release(r)
+    query(r, iid)?
+}
+
+// ── Method calls: query the declaring interface, call the slot, release ─────────────────────
+
+pub fn call(obj: u64, m: Method) needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    check(Vtbl.c0(method(i, m.slot)?, i))?
+}
+
+pub fn call1(obj: u64, m: Method, a: u64) needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    check(Vtbl.c1(method(i, m.slot)?, i, a))?
+}
+
+/// A getter or a no-argument method with one result.
+pub fn get(obj: u64, m: Method) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    let r: u64 = 0
+    check(Vtbl.out(method(i, m.slot)?, i, mut r))?
+    r
+}
+
+/// One argument in, one result out. Also adds event handlers, whose result is a token.
+pub fn get1(obj: u64, m: Method, a: u64) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let i = query(obj, m.iid)?
+    defer release(i)
+    let r: u64 = 0
+    check(Vtbl.out1(method(i, m.slot)?, i, a, mut r))?
+    r
+}
+
+pub fn put_text(obj: u64, m: Method, s: str) needs { std.Unsafe, Com } fails { Failed } {
+    let h = hstring(s)?
+    defer drop_string(h)
+    call1(obj, m, h)?
+}
+
+pub fn get_text(obj: u64, m: Method) -> str needs { std.Unsafe, Com } fails { Failed } {
+    take_string(get(obj, m)?)
+}
+
+/// Calls a method taking a string and returning an object, such as `FindName`.
+pub fn get_named(obj: u64, m: Method, s: str) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let h = hstring(s)?
+    defer drop_string(h)
+    get1(obj, m, h)?
+}
+
+pub fn drop_string(h: u64) needs { Com } { let _ = Sys.string_delete(h) }
+
+/// Creates a composable class without deriving from it.
+pub fn compose(class: str, m: Method) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let f = factory(class, m.iid)?
+    defer release(f)
+    let inner: u64 = 0
+    let r: u64 = 0
+    check(Vtbl.out_pair(method(f, m.slot)?, f, 0, mut inner, mut r))?
+    release(inner)
+    r
+}
+
+/// Adds the WinUI control styles to the running application's resources.
+pub fn load_controls() needs { std.Unsafe, Com } fails { Failed } {
+    let statics = factory("Microsoft.UI.Xaml.Application", credexp.abi.IID_ApplicationStatics)?
+    defer release(statics)
+    let app = get(statics, credexp.abi.ApplicationStatics_get_Current)?
+    defer release(app)
+    let resources = get(app, credexp.abi.Application_get_Resources)?
+    defer release(resources)
+    let merged = get(resources, credexp.abi.ResourceDictionary_get_MergedDictionaries)?
+    defer release(merged)
+    let controls = activate("Microsoft.UI.Xaml.Controls.XamlControlsResources", credexp.abi.IID_ResourceDictionary)?
+    defer release(controls)
+    call1(merged, credexp.abi.DictionaryVector_Append, controls)?
+}
+

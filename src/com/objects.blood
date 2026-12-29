@@ -1,0 +1,205 @@
+/// COM objects implemented in Blood: event handlers and the composed XAML `Application`.
+///
+/// Each object is one `CoTaskMemAlloc` block holding its fields and its own vtable. The vtable
+/// entries are `@c_fn` functions. XAML calls these objects on the UI thread only, so reference
+/// counts are plain integers.
+namespace credexp.com
+
+priv const CELL_REFS: u64 = 16
+priv const HANDLER_APP: u64 = 24
+priv const HANDLER_EVENT: u64 = 32
+priv const HANDLER_IID: u64 = 40
+priv const HANDLER_VTBL: u64 = 56
+priv const HANDLER_SIZE: u64 = 88
+
+priv fn read_guid(p: u64) -> Guid needs { std.Unsafe } { Guid { lo: load(p), hi: load(p + 8) } }
+
+priv fn count(cell: u64, up: bool) -> u32 needs { std.Unsafe } {
+    let n = load(cell + CELL_REFS)
+    n = if up { n + 1 } else { n - 1 }
+    store(cell + CELL_REFS, n)
+    n.to_u32()
+}
+
+// ── Event handlers ──────────────────────────────────────────────────────────────────────────
+
+/// A delegate that forwards to `credexp.ui.on_event(app, event, sender, args)`. The caller
+/// owns one reference and releases it once the handler is registered.
+pub fn handler(app: u64, event: u64, iid: Guid) -> u64 needs { std.Unsafe, Com } fails { Failed } {
+    let cell = Sys.alloc(HANDLER_SIZE)
+    if cell == 0 { fail Failed { code: 0x8007_000E } }
+    store(cell, cell + HANDLER_VTBL)
+    store(cell + 8, 0)
+    store(cell + CELL_REFS, 1)
+    store(cell + HANDLER_APP, app)
+    store(cell + HANDLER_EVENT, event)
+    store(cell + HANDLER_IID, iid.lo)
+    store(cell + HANDLER_IID + 8, iid.hi)
+    store(cell + HANDLER_VTBL, Sys.handler_query().raw())
+    store(cell + HANDLER_VTBL + 8, Sys.handler_add_ref().raw())
+    store(cell + HANDLER_VTBL + 16, Sys.handler_release().raw())
+    store(cell + HANDLER_VTBL + 24, Sys.handler_invoke().raw())
+    cell
+}
+
+@c_fn("ce_handler_query")
+pub fn handler_query(this: u64, iid: u64, r: u64) -> i32 {
+    provide { std.Unsafe } {
+        let want = read_guid(iid)
+        if want == IID_IUNKNOWN || want == read_guid(this + HANDLER_IID) {
+            let _ = count(this, true)
+            store(r, this)
+            S_OK
+        } else {
+            store(r, 0)
+            E_NOINTERFACE
+        }
+    }
+}
+
+@c_fn("ce_handler_add_ref")
+pub fn handler_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this, true) } }
+
+@c_fn("ce_handler_release")
+pub fn handler_release(this: u64) -> u32 {
+    provide { std.Unsafe } { provide { Com } {
+        let n = count(this, false)
+        if n == 0 { Sys.free(this) }
+        n
+    } }
+}
+
+@c_fn("ce_handler_invoke")
+pub fn handler_invoke(this: u64, sender: u64, args: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } {
+        credexp.ui.on_event(load(this + HANDLER_APP), load(this + HANDLER_EVENT), sender, args)
+        S_OK
+    } }
+}
+
+// ── The composed Application ────────────────────────────────────────────────────────────────
+
+/// Fields: IApplicationOverrides vtable, IXamlMetadataProvider vtable, references, the inner
+/// Application, the WinUI controls' metadata provider, the app handle, then both tables.
+priv const APP_META: u64 = 8
+priv const APP_INNER: u64 = 24
+priv const APP_PROVIDER: u64 = 32
+priv const APP_HANDLE: u64 = 40
+priv const APP_VTBL: u64 = 48
+priv const APP_META_VTBL: u64 = 104
+priv const APP_SIZE: u64 = 176
+
+/// Derives from `Microsoft.UI.Xaml.Application` by COM aggregation: XAML asks this outer object
+/// for `OnLaunched` and for control type metadata, and everything else goes to the inner one.
+pub fn create_application(app: u64) needs { std.Unsafe, Com } fails { Failed } {
+    let cell = Sys.alloc(APP_SIZE)
+    if cell == 0 { fail Failed { code: 0x8007_000E } }
+    store(cell, cell + APP_VTBL)
+    store(cell + APP_META, cell + APP_META_VTBL)
+    store(cell + CELL_REFS, 1)
+    store(cell + APP_INNER, 0)
+    store(cell + APP_HANDLE, app)
+    let main = cell + APP_VTBL
+    let meta = cell + APP_META_VTBL
+    store(main, Sys.app_query().raw())
+    store(main + 8, Sys.app_add_ref().raw())
+    store(main + 16, Sys.app_release().raw())
+    store(main + 24, Sys.app_get_iids().raw())
+    store(main + 32, Sys.app_class_name().raw())
+    store(main + 40, Sys.app_trust().raw())
+    store(main + 48, Sys.app_launched().raw())
+    store(meta, Sys.meta_query().raw())
+    store(meta + 8, Sys.meta_add_ref().raw())
+    store(meta + 16, Sys.meta_release().raw())
+    store(meta + 24, Sys.app_get_iids().raw())
+    store(meta + 32, Sys.app_class_name().raw())
+    store(meta + 40, Sys.app_trust().raw())
+    store(meta + 48, Sys.meta_type().raw())
+    store(meta + 56, Sys.meta_type_by_name().raw())
+    store(meta + 64, Sys.meta_xmlns().raw())
+    store(cell + APP_PROVIDER, activate("Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", credexp.abi.IID_XamlMetadataProvider)?)
+    let f = factory("Microsoft.UI.Xaml.Application", credexp.abi.IID_ApplicationFactory)?
+    defer release(f)
+    let inner: u64 = 0
+    let instance: u64 = 0
+    check(Vtbl.out_pair(method(f, credexp.abi.ApplicationFactory_CreateInstance.slot)?, f, cell, mut inner, mut instance))?
+    store(cell + APP_INNER, inner)
+}
+
+priv fn app_find(cell: u64, iid: u64, r: u64) -> i32 needs { std.Unsafe, Com } {
+    let want = read_guid(iid)
+    if want == IID_IUNKNOWN || want == IID_IINSPECTABLE || want == credexp.abi.IID_ApplicationOverrides {
+        let _ = count(cell, true)
+        store(r, cell)
+        return S_OK
+    }
+    if want == credexp.abi.IID_XamlMetadataProvider {
+        let _ = count(cell, true)
+        store(r, cell + APP_META)
+        return S_OK
+    }
+    let inner = load(cell + APP_INNER)
+    let found: u64 = 0
+    let hr = if inner == 0 { E_NOINTERFACE } else { Vtbl.query(load(load(inner)), inner, want, mut found) }
+    store(r, found)
+    hr
+}
+
+@c_fn("ce_app_query")
+pub fn app_query(this: u64, iid: u64, r: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } { app_find(this, iid, r) } }
+}
+@c_fn("ce_app_add_ref")
+pub fn app_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this, true) } }
+// The application lives until the process exits, so its last release frees nothing.
+@c_fn("ce_app_release")
+pub fn app_release(this: u64) -> u32 { provide { std.Unsafe } { count(this, false) } }
+@c_fn("ce_app_get_iids")
+pub fn app_get_iids(this: u64, len: u64, list: u64) -> i32 {
+    provide { std.Unsafe } {
+        std.ffi.MutPtr.from_raw<u32>(len).write(0)
+        store(list, 0)
+        S_OK
+    }
+}
+@c_fn("ce_app_class_name")
+pub fn app_class_name(this: u64, r: u64) -> i32 { provide { std.Unsafe } { store(r, 0); S_OK } }
+@c_fn("ce_app_trust")
+pub fn app_trust(this: u64, r: u64) -> i32 {
+    provide { std.Unsafe } { std.ffi.MutPtr.from_raw<i32>(r).write(0); S_OK }
+}
+@c_fn("ce_app_launched")
+pub fn app_launched(this: u64, args: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } {
+        credexp.ui.on_launched(load(this + APP_HANDLE))
+        S_OK
+    } }
+}
+
+@c_fn("ce_meta_query")
+pub fn meta_query(this: u64, iid: u64, r: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } { app_find(this - APP_META, iid, r) } }
+}
+@c_fn("ce_meta_add_ref")
+pub fn meta_add_ref(this: u64) -> u32 { provide { std.Unsafe } { count(this - APP_META, true) } }
+@c_fn("ce_meta_release")
+pub fn meta_release(this: u64) -> u32 { provide { std.Unsafe } { count(this - APP_META, false) } }
+
+/// Forwards one metadata call to the WinUI controls' own provider, which owns every type here.
+priv fn forward(this: u64, slot: u64, a: u64, b: u64) -> i32 needs { std.Unsafe, Com } {
+    let provider = load(this - APP_META + APP_PROVIDER)
+    Vtbl.c2(load(load(provider) + slot * 8), provider, a, b)
+}
+@c_fn("ce_meta_type")
+pub fn meta_type(this: u64, name: u64, r: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } { forward(this, 6, name, r) } }
+}
+@c_fn("ce_meta_type_by_name")
+pub fn meta_type_by_name(this: u64, name: u64, r: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } { forward(this, 7, name, r) } }
+}
+@c_fn("ce_meta_xmlns")
+pub fn meta_xmlns(this: u64, len: u64, list: u64) -> i32 {
+    provide { std.Unsafe } { provide { Com } { forward(this, 8, len, list) } }
+}
+

@@ -5,7 +5,7 @@ Findings from writing a WinUI 3 app in Blood 0.0.26 on Windows 11 x64. Nothing h
 The short version:
 
 - **Blood can already do COM, WinRT and WinUI with no C files.** Searching Blood's issues for WinUI, WinRT and COM vtables found nothing, and the technique isn't in its guides.
-- **The most useful fix for Windows users is already filed:** programs don't start on a clean PC. We can add the test that issue lacks.
+- **The most useful fix for Windows users is already filed:** programs don't start on a clean PC. A proposed fix exists, and it works for this app.
 - **A reusable WinUI library is realistic but not ready.** The generator needs typed wrappers first.
 
 ## 1. Problems
@@ -15,7 +15,15 @@ The short version:
 - **What happens:** any Blood exe needs `VCRUNTIME140.dll`, which Windows doesn't include. In a fresh Windows Sandbox the process ends at once with `0xC0000135` (DLL not found) and prints nothing.
 - **Reproduce:** build any program, then run it in Windows Sandbox.
 - **Workaround:** ship Microsoft's redistributable copy beside the exe, as `scripts/publish.ps1` does.
-- **Known:** [#1470, "Windows: programs need VCRUNTIME140.dll, which Windows does not come with"](https://github.com/anomalyco/blood/issues/1470), reported on 0.0.19. It says starting such a program without the file was "not tried". We did that on 0.0.26, and it fails. [#2077](https://github.com/anomalyco/blood/issues/2077) asks for a way to link the C runtime statically.
+- **Known:** [#1470, "Windows: programs need VCRUNTIME140.dll, which Windows does not come with"](https://github.com/anomalyco/blood/issues/1470). It's open, marked P1, and the maintainers are deciding on an approach. Commenters have already reproduced the failure in a Nano Server container and tested a [proposed fix](https://github.com/anomalyco/blood/compare/dev...ilepn:blood:windows-hybrid-crt): link `libcmt` and `libvcruntime` into the program and keep the UCRT, which is part of Windows, as a DLL. [#2077](https://github.com/anomalyco/blood/issues/2077) covers linking libraries built with `/MT`.
+- **The proposed fix works for this app.** We exported it with `--emit ir`, linked it with the proposed flags, and ran it in a fresh Windows Sandbox (build 26100) with no Visual C++ runtime. Installing the Windows App Runtime didn't add one either.
+
+  | Same code, linked two ways | As Blood 0.0.26 does | With the proposed flags |
+  |---|---|---|
+  | Needs `VCRUNTIME140.dll` | yes | no |
+  | Size | 321,536 bytes | 340,480 bytes |
+  | Starts in the sandbox | no | yes, exits with 0 |
+  | UI checks, two runs | couldn't run | 19 of 20, the same as our normal build |
 - **No build setting avoids it.** `-fms-runtime-lib=static` in `c_flags` is refused:
 
   ```text
@@ -130,7 +138,7 @@ Three more:
 
 ### Suggested order
 
-1. **Add our clean-PC result to #1470.** Small, and it affects every Blood user on Windows.
+1. **Add our result to #1470.** Nobody there has reported testing the fix with a desktop window app or on clean desktop Windows. The project doesn't take outside pull requests, so test results are the way to help.
 2. **Offer a short guide on COM from Blood,** using `@c_symbol`, `@c_fn` and `std.hot`. It also answers part of #347.
 3. **Report the misleading `@indirect` message,** using the example above.
 4. **Then consider a library.** Typed wrappers matter most: they'd turn both of our run-time bugs into compile errors. A `winrt` package without WinUI would be a sensible first step, since any Windows program could use it.

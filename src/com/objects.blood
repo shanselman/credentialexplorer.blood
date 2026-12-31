@@ -6,15 +6,26 @@
 /// crosses threads is owned by the app until exit, so its block is never freed under a lock.
 namespace credexp.com
 
-priv const CELL_REFS: u64 = 16
-/// The lock word, last in both layouts.
-priv const HANDLER_LOCK: u64 = 88
-priv const APP_LOCK: u64 = 176
-priv const HANDLER_APP: u64 = 24
-priv const HANDLER_EVENT: u64 = 32
-priv const HANDLER_IID: u64 = 40
-priv const HANDLER_VTBL: u64 = 56
-priv const HANDLER_SIZE: u64 = 96
+/// An event handler's memory. `refs` sits where it does in `Application`, so `count` serves both.
+@repr(C) @derive(Copy)
+priv struct Handler {
+    /// The address of `methods`.
+    table: u64
+    unused: u64
+    refs: u64
+    app: u64
+    event: u64
+    iid: Guid
+    methods: [u64; 4]
+    lock: u64
+}
+
+// Another thread may be changing `refs`, so the callbacks read one field at a time.
+priv const CELL_REFS: u64 = std.mem.offset_of<Handler>("refs")
+priv const HANDLER_LOCK: u64 = std.mem.offset_of<Handler>("lock")
+priv const HANDLER_APP: u64 = std.mem.offset_of<Handler>("app")
+priv const HANDLER_EVENT: u64 = std.mem.offset_of<Handler>("event")
+priv const HANDLER_IID: u64 = std.mem.offset_of<Handler>("iid")
 
 priv fn read_guid(p: u64) -> Guid needs { std.Unsafe } { Guid { lo: load(p), hi: load(p + 8) } }
 
@@ -32,20 +43,11 @@ priv fn count(cell: u64, lock: u64, up: bool) -> u32 needs { std.Unsafe, Com } {
 /// A delegate that forwards to `credexp.ui.on_event(app, event, sender, args)`. The caller
 /// owns one reference and releases it once the handler is registered.
 pub fn handler(app: u64, event: u64, iid: Guid) -> u64 needs { std.Unsafe, Com } fails { Failed } {
-    let cell = Sys.alloc(HANDLER_SIZE)
+    let cell = Sys.alloc(std.mem.size_of<Handler>())
     if cell == 0 { fail Failed { code: 0x8007_000E } }
-    store(cell, cell + HANDLER_VTBL)
-    store(cell + 8, 0)
-    store(cell + CELL_REFS, 1)
-    store(cell + HANDLER_LOCK, 0)
-    store(cell + HANDLER_APP, app)
-    store(cell + HANDLER_EVENT, event)
-    store(cell + HANDLER_IID, iid.lo)
-    store(cell + HANDLER_IID + 8, iid.hi)
-    store(cell + HANDLER_VTBL, Sys.handler_query().raw())
-    store(cell + HANDLER_VTBL + 8, Sys.handler_add_ref().raw())
-    store(cell + HANDLER_VTBL + 16, Sys.handler_release().raw())
-    store(cell + HANDLER_VTBL + 24, Sys.handler_invoke().raw())
+    let methods = [Sys.handler_query().raw(), Sys.handler_add_ref().raw(), Sys.handler_release().raw(), Sys.handler_invoke().raw()]
+    let table = cell + std.mem.offset_of<Handler>("methods")
+    std.ffi.MutPtr.from_raw<Handler>(cell).write(Handler { table, unused: 0, refs: 1, app, event, iid, methods, lock: 0 })
     cell
 }
 
@@ -87,45 +89,47 @@ pub fn handler_invoke(this: u64, sender: u64, args: u64) -> i32 {
 
 // ── The composed Application ────────────────────────────────────────────────────────────────
 
-/// Fields: IApplicationOverrides vtable, IXamlMetadataProvider vtable, references, the inner
-/// Application, the WinUI controls' metadata provider, the app handle, then both tables.
-priv const APP_META: u64 = 8
-priv const APP_INNER: u64 = 24
-priv const APP_PROVIDER: u64 = 32
-priv const APP_HANDLE: u64 = 40
-priv const APP_VTBL: u64 = 48
-priv const APP_META_VTBL: u64 = 104
-priv const APP_SIZE: u64 = 184
+/// The Application's memory. It answers as two interfaces, so it has two tables.
+@repr(C) @derive(Copy)
+priv struct Application {
+    /// The addresses of `methods` (IApplicationOverrides) and `meta_methods` (IXamlMetadataProvider).
+    table: u64
+    meta_table: u64
+    refs: u64
+    /// The inner Application, and the WinUI controls' metadata provider.
+    inner: u64
+    provider: u64
+    handle: u64
+    methods: [u64; 7]
+    meta_methods: [u64; 9]
+    lock: u64
+}
+
+priv const APP_META: u64 = std.mem.offset_of<Application>("meta_table")
+priv const APP_INNER: u64 = std.mem.offset_of<Application>("inner")
+priv const APP_PROVIDER: u64 = std.mem.offset_of<Application>("provider")
+priv const APP_HANDLE: u64 = std.mem.offset_of<Application>("handle")
+priv const APP_LOCK: u64 = std.mem.offset_of<Application>("lock")
 
 /// Derives from `Microsoft.UI.Xaml.Application` by COM aggregation: XAML asks this outer object
 /// for `OnLaunched` and for control type metadata, and everything else goes to the inner one.
 pub fn create_application(app: u64) needs { std.Unsafe, Com } fails { Failed } {
-    let cell = Sys.alloc(APP_SIZE)
+    let cell = Sys.alloc(std.mem.size_of<Application>())
     if cell == 0 { fail Failed { code: 0x8007_000E } }
-    store(cell, cell + APP_VTBL)
-    store(cell + APP_META, cell + APP_META_VTBL)
-    store(cell + CELL_REFS, 1)
-    store(cell + APP_LOCK, 0)
-    store(cell + APP_INNER, 0)
-    store(cell + APP_HANDLE, app)
-    let main = cell + APP_VTBL
-    let meta = cell + APP_META_VTBL
-    store(main, Sys.app_query().raw())
-    store(main + 8, Sys.app_add_ref().raw())
-    store(main + 16, Sys.app_release().raw())
-    store(main + 24, Sys.app_get_iids().raw())
-    store(main + 32, Sys.app_class_name().raw())
-    store(main + 40, Sys.app_trust().raw())
-    store(main + 48, Sys.app_launched().raw())
-    store(meta, Sys.meta_query().raw())
-    store(meta + 8, Sys.meta_add_ref().raw())
-    store(meta + 16, Sys.meta_release().raw())
-    store(meta + 24, Sys.app_get_iids().raw())
-    store(meta + 32, Sys.app_class_name().raw())
-    store(meta + 40, Sys.app_trust().raw())
-    store(meta + 48, Sys.meta_type().raw())
-    store(meta + 56, Sys.meta_type_by_name().raw())
-    store(meta + 64, Sys.meta_xmlns().raw())
+    let methods = [
+        Sys.app_query().raw(), Sys.app_add_ref().raw(), Sys.app_release().raw(), Sys.app_get_iids().raw(),
+        Sys.app_class_name().raw(), Sys.app_trust().raw(), Sys.app_launched().raw(),
+    ]
+    let meta_methods = [
+        Sys.meta_query().raw(), Sys.meta_add_ref().raw(), Sys.meta_release().raw(), Sys.app_get_iids().raw(),
+        Sys.app_class_name().raw(), Sys.app_trust().raw(), Sys.meta_type().raw(), Sys.meta_type_by_name().raw(),
+        Sys.meta_xmlns().raw(),
+    ]
+    std.ffi.MutPtr.from_raw<Application>(cell).write(Application {
+        table: cell + std.mem.offset_of<Application>("methods"),
+        meta_table: cell + std.mem.offset_of<Application>("meta_methods"),
+        refs: 1, inner: 0, provider: 0, handle: app, methods, meta_methods, lock: 0,
+    })
     store(cell + APP_PROVIDER, activate("Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider", credexp.abi.IID_XamlMetadataProvider)?)
     let f = factory("Microsoft.UI.Xaml.Application", credexp.abi.IID_ApplicationFactory)?
     defer release(f)

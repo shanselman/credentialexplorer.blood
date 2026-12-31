@@ -58,7 +58,7 @@ The package needs `ffi: Ffi { symbols: ["@indirect"] }`.
 [check] rejected service_wiring: cannot provide layer `probe.Real` in a non-entry function without holding its service: declare `needs { probe.S }` on this function (naming the service, not the layer `probe.Real`), or wire `provide { probe.Real }` at `main` / `test` (probe.h)
 ```
 
-Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) already explains the cause (Blood counts `@indirect` calls as `std.Unsafe`) and asks for the message to name the call. Our example differs in one way: `h` already holds `std.Unsafe`, and is still refused. **Workaround:** provide the layer in `main`, a test or a `@c_fn`, inside `provide { std.Unsafe }`.
+Replace `V` with an ordinary `extern service` and the same code passes. The rule may be intended; the message never mentions `@indirect`. [#2383, "Windows: a layer that calls `std.os.lstat_bytes` can't be provided anywhere, though it passes for Linux"](https://github.com/anomalyco/blood/issues/2383) already explains the cause (Blood counts `@indirect` calls as `std.Unsafe`) and asks for the message to name the call. Our example differs in one way: `h` already holds `std.Unsafe`, and is still refused. **Workaround:** provide the layer in `main`, a test or a `@c_fn`, together with `std.Unsafe`. As of Blood 0.0.28 one `provide { std.Unsafe, V, Real }` is enough; 0.0.26 needed `std.Unsafe` in an outer `provide` of its own.
 
 ### No atomics on memory Blood doesn't own — confirmed, known
 

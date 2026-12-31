@@ -1,7 +1,7 @@
 namespace credexp.com
 
 test "QueryInterface follows COM's rules" {
-    provide { std.Unsafe } { provide { Com } {
+    provide { std.Unsafe, Com } {
         let h = handler(0, 0, IID_IINSPECTABLE)?
         let iid = Sys.alloc(16)
         store(iid, IID_IUNKNOWN.lo)
@@ -15,5 +15,5 @@ test "QueryInterface follows COM's rules" {
         assert handler_release(h) == 1 && handler_release(h) == 0
         Sys.free(iid)
         Sys.free(out)
-    } }
+    }
 }

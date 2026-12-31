@@ -17,3 +17,7 @@ test "QueryInterface follows COM's rules" {
         Sys.free(out)
     }
 }
+
+test "count finds refs at the same place in both objects" {
+    assert std.mem.offset_of<Application>("refs") == CELL_REFS
+}

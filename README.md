@@ -42,10 +42,10 @@ What the experiment does show is that Blood can write a real WinUI 3 app today w
 | Windows and Credential Locker access | 266 | 194 |
 | Window code | 543 | 218 |
 | XAML | 351 | 403 |
-| COM layer, written by hand | 439 | 0 |
-| **Total written by hand** | **2,029** | **1,245** |
+| COM layer, written by hand | 438 | 0 |
+| **Total written by hand** | **2,028** | **1,245** |
 | COM bindings, generated | 149 | generated during the build |
-| Tests | 273 | 224 |
+| Tests | 276 | 224 |
 
 The binding generator is another 265 lines (202 of C#, 63 of input). It runs only during development.
 
@@ -120,7 +120,7 @@ Tests write and delete only through fakes. Editing and removing a *real* credent
 You need:
 
 - Windows 11
-- [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
+- [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29)
 - Visual Studio with the C++ tools and Clang
 - [Windows App Runtime 2.5.1 or newer](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads)
 - PowerShell 7, for the scripts

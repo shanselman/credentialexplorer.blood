@@ -134,6 +134,8 @@ blood test
 .\publish\CredentialExplorer.exe --demo
 ```
 
+Every pull request runs `blood check` and `blood test` automatically. Nothing there opens a window, so try the app yourself with `--demo`.
+
 | Option | What it does |
 |---|---|
 | none | **Opens your real credentials.** See the warning above |

@@ -7,7 +7,7 @@ pub fn main() -> u8 needs { std.sys.Env } {
         else if args.contains("--demo-failure") { .Some(.Failure) }
         else if args.contains("--demo") { .Some(.Standard) }
         else { .None }
-    provide { std.Unsafe } { provide { credexp.com.Com } {
+    provide { std.Unsafe, credexp.com.Com } {
         if args.contains("--native-readonly") {
             let _ = credexp.com.Sys.ro_initialize(1)
             // Reports success or an error code only: no names and no counts.
@@ -18,7 +18,7 @@ pub fn main() -> u8 needs { std.sys.Env } {
             return 0
         }
         try { start(demo)?; 0 } catch { f => { credexp.ui.fatal(f); 1 } }
-    } }
+    }
 }
 
 fn start(demo: Option<credexp.core.Demo>) needs { std.Unsafe, credexp.com.Com } fails { credexp.com.Failed } {

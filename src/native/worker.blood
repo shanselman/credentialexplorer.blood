@@ -24,7 +24,7 @@ pub fn worker(instance: u64, ticket: u64) {
     let .Some(job) = std.mem.replace(mut t.job, .None) else { std.hot.box_put(ticket, move t); return }
     let dispatcher = t.dispatcher
     let done = t.done
-    provide { std.Unsafe } { provide { credexp.com.Com } {
+    provide { std.Unsafe, credexp.com.Com } {
         t.outcome = .Some(match t.demo {
             .Some(data) => provide { credexp.core.InMemory(data, now()) } { credexp.core.run(job) },
             .None => {
@@ -36,5 +36,5 @@ pub fn worker(instance: u64, ticket: u64) {
         })
         std.hot.box_put(ticket, move t)
         let _ = try credexp.com.get1(dispatcher, credexp.abi.DispatcherQueue_TryEnqueue, done)
-    } }
+    }
 }

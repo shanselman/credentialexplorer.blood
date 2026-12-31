@@ -72,7 +72,7 @@ priv fn rename_code(user: str) -> u32 needs { std.Unsafe, credexp.com.Com, CredA
 
 test "username edit preserves the secret and every other field" {
     let state = std.hot.box_new(FakeCred {})
-    let code = provide { std.Unsafe } { provide { credexp.com.Com, FakeCredApi(state) } { rename_code("edited-native-demo") } }
+    let code = provide { std.Unsafe, credexp.com.Com, FakeCredApi(state) } { rename_code("edited-native-demo") }
     let s = std.hot.box_into_inner<FakeCred>(state)
     assert code == 0 && s.writes == 1 && s.flags == CRED_PRESERVE_CREDENTIAL_BLOB
     assert s.preserved && s.alive && s.user_ok && s.asked_right && s.frees == 1
@@ -88,14 +88,14 @@ test "username edit refuses stale, missing and failed entries" {
     ]
     for c in cases {
         let state = std.hot.box_new(c.0)
-        let code = provide { std.Unsafe } { provide { credexp.com.Com, FakeCredApi(state) } { rename_code(c.1) } }
+        let code = provide { std.Unsafe, credexp.com.Com, FakeCredApi(state) } { rename_code(c.1) }
         let s = std.hot.box_into_inner<FakeCred>(state)
         assert code == c.3
         assert s.reads == c.2.reads && s.writes == c.2.writes && s.frees == c.2.frees
     }
 }
 test "projection never follows secret pointers" {
-    provide { std.Unsafe } { provide { credexp.com.Com } {
+    provide { std.Unsafe, credexp.com.Com } {
         assert std.mem.size_of<CredentialRecord>() == 80
         let target = credexp.com.alloc_wide("Synthetic.Native/test")
         let user = credexp.com.alloc_wide("native-demo")
@@ -110,7 +110,7 @@ test "projection never follows secret pointers" {
         }
         credexp.com.Sys.free(target)
         credexp.com.Sys.free(user)
-    } }
+    }
 }
 
 // ── Credential Locker ───────────────────────────────────────────────────────────────────────

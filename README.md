@@ -120,7 +120,7 @@ Tests write and delete only through fakes. Editing and removing a *real* credent
 You need:
 
 - Windows 11
-- [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29)
+- [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30)
 - Visual Studio with the C++ tools and Clang
 - [Windows App Runtime 2.5.1 or newer](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads)
 - PowerShell 7, for the scripts

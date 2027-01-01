@@ -4,7 +4,7 @@ Package {
     version: "0.1.0"
     src: "src"
     entry: "credexp.main"
-    toolchain: "0.0.29"
+    toolchain: "0.0.30"
     windows: Windows { icon: "assets/AppIcon.ico", product: "Credential Explorer (Blood)", description: "Credential Explorer (Blood)" }
     ffi: Ffi {
         symbols: [
